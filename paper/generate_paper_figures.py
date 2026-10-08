@@ -528,9 +528,17 @@ def fig_peakedness_scatter(metrics_rows):
             # y=x line
             all_x = [p['x'] for p in pts]
             all_y = [p['y'] for p in pts]
-            xlim = [min(all_x) * 0.9, max(all_x) * 1.1]
-            ylim = [min(all_y) * 0.9, max(all_y) * 1.1]
-            lim = [min(xlim[0], ylim[0]), max(xlim[1], ylim[1])]
+            # === 修改版（2026-10-08）：对数坐标——峰值度跨 2~125 两个数量级，
+            # 线性轴使低峰值点（如 156900）被压到角落、面板大片空白。
+            # 原始版本（保留参考）：
+            # xlim = [min(all_x) * 0.9, max(all_x) * 1.1]
+            # ylim = [min(all_y) * 0.9, max(all_y) * 1.1]
+            # lim = [min(xlim[0], ylim[0]), max(xlim[1], ylim[1])]
+            ax.set_xscale('log')
+            ax.set_yscale('log')
+            lo = max(min(min(all_x), min(all_y)) / 1.2, 1e-3)
+            hi = max(max(all_x), max(all_y)) * 1.2
+            lim = [lo, hi]
             ax.plot(lim, lim, 'k--', lw=0.8, alpha=0.4)
             ax.set_xlim(lim)
             ax.set_ylim(lim)
