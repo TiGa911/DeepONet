@@ -228,7 +228,8 @@ class TransformerProfileNet_Ti(nn.Module):
 # ===========================================================================
 
 def train_transformer_model(datatype, data_dir, output_dir, epochs=500, batch_size=64,
-                            lr=1e-3, w_mono=0.05, w_bdy=0.05, w_smooth=0.01,
+                            # === 修改版：恢复 w_log（与根目录副本同步；6386662 提交误删）===
+                            lr=1e-3, w_mono=0.05, w_bdy=0.05, w_smooth=0.01, w_log=0.1,
                             patience=100, device='cpu',
                             hidden=64, num_layers=2, num_heads=4, ffn_dim=256,
                             dropout=0.1, max_len=None):
@@ -268,7 +269,7 @@ def train_transformer_model(datatype, data_dir, output_dir, epochs=500, batch_si
     print(f"  hidden={hidden}, layers={num_layers}, heads={num_heads}, ffn={ffn_dim}")
 
     # Loss & optimizer
-    criterion = PhysicsConstrainedLoss(w_mono=w_mono, w_bdy=w_bdy, w_smooth=w_smooth)
+    criterion = PhysicsConstrainedLoss(w_mono=w_mono, w_bdy=w_bdy, w_smooth=w_smooth, w_log=w_log)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-5)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
@@ -347,7 +348,7 @@ def train_transformer_model(datatype, data_dir, output_dir, epochs=500, batch_si
             'hidden': hidden, 'num_layers': num_layers, 'num_heads': num_heads,
             'ffn_dim': ffn_dim, 'dropout': dropout, 'num_output': 201,
             'max_len': max_len,
-            'w_mono': w_mono, 'w_bdy': w_bdy, 'w_smooth': w_smooth,
+            'w_mono': w_mono, 'w_bdy': w_bdy, 'w_smooth': w_smooth, 'w_log': w_log,
             'n_params': n_params,
         },
     }, save_path)
@@ -374,6 +375,7 @@ def main():
     parser.add_argument('--w-mono', type=float, default=0.05)
     parser.add_argument('--w-bdy', type=float, default=0.05)
     parser.add_argument('--w-smooth', type=float, default=0.01)
+    parser.add_argument('--w-log', type=float, default=0.1)
     parser.add_argument('--hidden', type=int, default=64)
     parser.add_argument('--num-layers', type=int, default=2)
     parser.add_argument('--num-heads', type=int, default=4)
@@ -398,7 +400,7 @@ def main():
             train_transformer_model(
                 datatype=dt, data_dir=args.data, output_dir=str(output_dir),
                 epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
-                w_mono=args.w_mono, w_bdy=args.w_bdy, w_smooth=args.w_smooth,
+                w_mono=args.w_mono, w_bdy=args.w_bdy, w_smooth=args.w_smooth, w_log=args.w_log,
                 patience=50, device=device,
                 hidden=args.hidden, num_layers=args.num_layers,
                 num_heads=args.num_heads, ffn_dim=args.ffn_dim,

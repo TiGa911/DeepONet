@@ -2,15 +2,18 @@
 """
 train_per_constraint_ablation.py — 逐约束消融训练驱动器（审稿意见 M4 提前执行）
 
-对 Te 诊断、4 个架构 × 4 个单约束关闭配置（mono_off / bdy_off / smooth_off / log_off）
-共 16 次训练，每次训练保留其余三个物理约束为默认权重。
+对指定诊断（--datatype，默认 Te）、4 个架构 × 4 个单约束关闭配置
+（mono_off / bdy_off / smooth_off / log_off）共 16 次训练，
+每次训练保留其余三个物理约束为默认权重。
 
 输出：
-  profile_nn_models_ablation_pc/{config}/{Arch}_Te.pt
+  Te → profile_nn_models_ablation_pc/{config}/{Arch}_Te.pt
+  ne → profile_nn_models_ablation_pc_ne/{config}/{Arch}_ne.pt
 
 用法:
-  python paper/train_per_constraint_ablation.py --smoke --epochs 5   # 冒烟测试（测速）
-  python paper/train_per_constraint_ablation.py                      # 全量 16 次训练
+  python paper/train_per_constraint_ablation.py --smoke --epochs 5        # 冒烟测试（测速）
+  python paper/train_per_constraint_ablation.py                           # 全量 16 次 Te 训练
+  python paper/train_per_constraint_ablation.py --datatype ne             # 全量 16 次 ne 训练（三部分重构）
 """
 import argparse
 import os
@@ -32,10 +35,14 @@ parser.add_argument('--configs', nargs='+',
 parser.add_argument('--archs', nargs='+',
                     default=['ProfileNet', 'LSTM', 'CNN-1D', 'Transformer'],
                     help='要训练的架构子集')
+parser.add_argument('--datatype', default='Te', choices=['Te', 'ne', 'Ti'],
+                    help='诊断类型（Te 保持原目录；ne/Ti 输出到后缀目录）')
 args = parser.parse_args()
 
 DATA_DIR = os.path.join(ROOT, 'profile_nn_data')
-OUTPUT_BASE = os.path.join(ROOT, 'profile_nn_models_ablation_pc')
+# === 修改版：按诊断分目录，避免覆盖已有 Te 模型 ===
+OUTPUT_BASE = os.path.join(ROOT, 'profile_nn_models_ablation_pc' if args.datatype == 'Te'
+                           else f'profile_nn_models_ablation_pc_{args.datatype.lower()}')
 
 # 配置 → 权重覆盖（其余权重用脚本默认值：mono 0.05, bdy 0.05, smooth 0.01, log 0.1）
 CONFIG_WEIGHTS = {
@@ -57,11 +64,11 @@ def run_one(arch, config, epochs, log_fh):
     out_dir = os.path.join(OUTPUT_BASE, config)
     os.makedirs(out_dir, exist_ok=True)
     cmd = [sys.executable, '-m', ARCH_MODULE[arch],
-           '--data', DATA_DIR, '--datatype', 'Te',
+           '--data', DATA_DIR, '--datatype', args.datatype,
            '--epochs', str(epochs), '--output', out_dir]
     for flag, val in CONFIG_WEIGHTS[config].items():
         cmd += [flag, val]
-    tag = f'[{arch:>12s} / {config:>11s}]'
+    tag = f'[{args.datatype:>3s} / {arch:>12s} / {config:>11s}]'
     print(f'{tag} start: ' + ' '.join(cmd[-6:]), flush=True)
     t0 = time.time()
     proc = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE,

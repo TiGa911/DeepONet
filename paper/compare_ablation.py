@@ -38,6 +38,10 @@ from metrics_utils import (
     METHOD_SPECS, NN_METHODS, compute_metrics, compute_peakedness,
 )
 
+# === 修改版：全局诊断类型（Te 默认；main() 的 --datatype 或
+# compare_ablation_per_constraint.py 可覆盖为 ne/Ti）===
+DT = 'Te'
+
 
 def discover_test_points():
     entries = []
@@ -49,8 +53,8 @@ def discover_test_points():
         for td_name in sorted(os.listdir(shot_path)):
             td_path = os.path.join(shot_path, td_name)
             if not os.path.isdir(td_path): continue
-            mt_path = os.path.join(td_path, 'profiles', 'mtanh_Te.npz')
-            raw_path = os.path.join(td_path, 'raw', 'scatter_Te.npz')
+            mt_path = os.path.join(td_path, 'profiles', f'mtanh_{DT}.npz')
+            raw_path = os.path.join(td_path, 'raw', f'scatter_{DT}.npz')
             meta_path = os.path.join(td_path, 'metadata.json')
             if not os.path.exists(mt_path) or not os.path.exists(raw_path): continue
             meta = {}
@@ -58,11 +62,17 @@ def discover_test_points():
                 try:
                     with open(meta_path) as f: meta = json.load(f)
                 except Exception: pass
-            entries.append({
+            entry = {
                 'shot': shot, 'time_dir': td_name,
                 'mtanh_npz': mt_path, 'raw_npz': raw_path,
                 'plasma_mode': meta.get('plasma_mode', '?'),
-            })
+            }
+            if DT == 'Ti':
+                # Ti 双编码器需要 Te 台基（ρ>=0.88，取自 mtanh Te 剖面）
+                te_path = os.path.join(td_path, 'profiles', 'mtanh_Te.npz')
+                if not os.path.exists(te_path): continue
+                entry['mtanh_te_npz'] = te_path
+            entries.append(entry)
     return entries
 
 
@@ -79,40 +89,30 @@ def run_inference_phase(model_dir, phase_label, entries):
             del sys.modules[mod_name]
         modules_to_reload.append(mod_name)
 
+    # === 修改版：按 DT 选择拟合函数（Te/ne 两参数；Ti 需附加 Te 台基）===
+    FITTER_NAMES = {
+        'Te': ('nn_fit_te', 'nn_fit_te_lstm', 'nn_fit_te_cnn', 'nn_fit_te_transformer'),
+        'ne': ('nn_fit_ne', 'nn_fit_ne_lstm', 'nn_fit_ne_cnn', 'nn_fit_ne_transformer'),
+        'Ti': ('nn_fit_ti', 'nn_fit_ti_lstm', 'nn_fit_ti_cnn', 'nn_fit_ti_transformer'),
+    }
+    names = FITTER_NAMES[DT]
+    specs = [
+        ('nn', 'profile_nn.infer', names[0], 'set_model_dir'),
+        ('lstm', 'profile_nn.infer_lstm', names[1], 'set_model_dir_lstm'),
+        ('cnn', 'profile_nn.infer_cnn', names[2], 'set_model_dir_cnn'),
+        ('transformer', 'profile_nn.infer_transformer', names[3], 'set_model_dir_transformer'),
+    ]
+
     # 加载模型
     fitters = {}
-
-    try:
-        from profile_nn.infer import nn_fit_te, set_model_dir
-        set_model_dir(model_dir)
-        fitters['nn'] = nn_fit_te
-        print(f'  ProfileNet OK')
-    except Exception as e:
-        print(f'  ProfileNet: {e}')
-
-    try:
-        from profile_nn.infer_lstm import nn_fit_te_lstm, set_model_dir_lstm
-        set_model_dir_lstm(model_dir)
-        fitters['lstm'] = nn_fit_te_lstm
-        print(f'  LSTM OK')
-    except Exception as e:
-        print(f'  LSTM: {e}')
-
-    try:
-        from profile_nn.infer_cnn import nn_fit_te_cnn, set_model_dir_cnn
-        set_model_dir_cnn(model_dir)
-        fitters['cnn'] = nn_fit_te_cnn
-        print(f'  CNN-1D OK')
-    except Exception as e:
-        print(f'  CNN: {e}')
-
-    try:
-        from profile_nn.infer_transformer import nn_fit_te_transformer, set_model_dir_transformer
-        set_model_dir_transformer(model_dir)
-        fitters['transformer'] = nn_fit_te_transformer
-        print(f'  Transformer OK')
-    except Exception as e:
-        print(f'  Transformer: {e}')
+    for method, modname, fitname, setname in specs:
+        try:
+            mod = importlib.import_module(modname)
+            getattr(mod, setname)(model_dir)
+            fitters[method] = getattr(mod, fitname)
+            print(f'  {method} OK')
+        except Exception as e:
+            print(f'  {method}: {e}')
 
     # 推理并保存
     save_dir = os.path.join(TMP_DIR, phase_label)
@@ -125,12 +125,23 @@ def run_inference_phase(model_dir, phase_label, entries):
         x_raw = np.asarray(raw['rho'], dtype=np.float64)
         y_raw = np.asarray(raw['y'], dtype=np.float64)
 
+        te_ped_x, te_ped_y = None, None
+        if DT == 'Ti':
+            te = np.load(entry['mtanh_te_npz'])
+            te_x = np.asarray(te['rho'], dtype=np.float64)
+            te_y = np.asarray(te['y'], dtype=np.float64)
+            mask = te_x >= 0.88
+            te_ped_x, te_ped_y = te_x[mask], te_y[mask]
+
         for method in NN_METHODS:
             if method not in fitters:
                 continue
             try:
-                _, y_pred = fitters[method](x_raw, y_raw)
-                npz_path = os.path.join(save_dir, f'{key}_{method}_Te.npz')
+                if DT == 'Ti':
+                    _, y_pred = fitters[method](x_raw, y_raw, te_ped_x, te_ped_y)
+                else:
+                    _, y_pred = fitters[method](x_raw, y_raw)
+                npz_path = os.path.join(save_dir, f'{key}_{method}_{DT}.npz')
                 np.savez(npz_path, y=np.asarray(y_pred, dtype=np.float64))
                 ok += 1
             except Exception as e:
@@ -144,8 +155,15 @@ def run_inference_phase(model_dir, phase_label, entries):
 
 
 def main():
+    # === 修改版：--datatype 参数（Te 默认；ne/Ti 输出带后缀，互不覆盖）===
+    import argparse
+    global DT
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--datatype', default='Te', choices=['Te', 'ne', 'Ti'])
+    DT = ap.parse_args().datatype
+
     entries = discover_test_points()
-    print(f'Found {len(entries)} Te test points\n')
+    print(f'Found {len(entries)} {DT} test points\n')
 
     # ---- Phase 1: 消融模型 ----
     print('Phase 1: Ablation models (MSE-only) ---')
@@ -166,8 +184,8 @@ def main():
         rho_201 = np.linspace(0, 1, 201)
 
         for method in NN_METHODS:
-            abl_path = os.path.join(abl_dir, f'{key}_{method}_Te.npz')
-            orig_path = os.path.join(orig_dir, f'{key}_{method}_Te.npz')
+            abl_path = os.path.join(abl_dir, f'{key}_{method}_{DT}.npz')
+            orig_path = os.path.join(orig_dir, f'{key}_{method}_{DT}.npz')
             if not os.path.exists(abl_path) or not os.path.exists(orig_path):
                 continue
 
@@ -197,7 +215,8 @@ def main():
         return
 
     # ---- 保存 CSV ----
-    csv_path = os.path.join(RESULT_BASE, 'all_ablation_metrics.csv')
+    dt_suffix = '' if DT == 'Te' else f'_{DT.lower()}'
+    csv_path = os.path.join(RESULT_BASE, f'all_ablation_metrics{dt_suffix}.csv')
     fieldnames = ['shot', 'time_dir', 'plasma_mode', 'method',
                   'MAE_physics_on', 'RMSE_physics_on',
                   'MAE_physics_off', 'RMSE_physics_off',
@@ -253,8 +272,8 @@ def generate_fig7(all_rows):
     ax1.errorbar(x + width/2, mae_off, yerr=mae_off_std, fmt='none', ecolor='black', capsize=3)
     ax1.set_xticks(x)
     ax1.set_xticklabels(labels)
-    ax1.set_ylabel('MAE (keV)')
-    ax1.set_title('Te MAE: Physics-constrained vs Pure MSE')
+    ax1.set_ylabel({'Te': 'MAE (keV)', 'ne': 'MAE (10$^{19}$ m$^{-3}$)', 'Ti': 'MAE (keV)'}[DT])
+    ax1.set_title(f'{DT} MAE: Physics-constrained vs Pure MSE')
     ax1.legend(fontsize=9)
     ax1.grid(alpha=0.3, axis='y')
 
@@ -273,13 +292,14 @@ def generate_fig7(all_rows):
     ax2.legend(fontsize=8)
     ax2.grid(alpha=0.3, axis='y')
 
-    fig.suptitle('Physics Constraint Ablation — Te Profile Fitting',
+    fig.suptitle(f'Physics Constraint Ablation — {DT} Profile Fitting',
                  fontsize=13, fontweight='bold')
     fig.tight_layout(rect=[0, 0, 1, 0.95])
-    path = os.path.join(FIG_DIR, 'fig7_ablation.png')
+    dt_suffix = '' if DT == 'Te' else f'_{DT.lower()}'
+    path = os.path.join(FIG_DIR, f'fig7_ablation{dt_suffix}.png')
     fig.savefig(path, dpi=300, bbox_inches='tight')
     plt.close(fig)
-    print(f'fig7_ablation.png saved')
+    print(f'fig7_ablation{dt_suffix}.png saved')
 
 
 if __name__ == '__main__':

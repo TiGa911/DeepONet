@@ -1,0 +1,130 @@
+
+===== session 2026-11-05 11:15:11 smoke=False epochs=500 =====
+[ ne /   ProfileNet /    mono_off] OK  2.0 min
+Epoch 200/500 | 训练 MSE=2.8346e-01 mono=2.1807e-02 | 验证 MSE=1.6755e-01 mono=2.4626e-02
+早停于 epoch 243
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off/ProfileNet_ne.pt
+最优验证损失: 2.5962e-01
+
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off
+============================================================
+[ ne /   ProfileNet /     bdy_off] OK  4.8 min
+Epoch 450/500 | 训练 MSE=2.6629e-01 mono=2.0771e-02 | 验证 MSE=1.6589e-01 mono=1.5007e-02
+早停于 epoch 499
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off/ProfileNet_ne.pt
+最优验证损失: 2.4259e-01
+
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off
+============================================================
+[ ne /   ProfileNet /  smooth_off] OK  2.6 min
+Epoch 250/500 | 训练 MSE=2.5496e-01 mono=2.8924e-02 | 验证 MSE=1.4397e-01 mono=1.3683e-02
+早停于 epoch 295
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off/ProfileNet_ne.pt
+最优验证损失: 1.2729e-01
+
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off
+============================================================
+[ ne /   ProfileNet /     log_off] OK  3.3 min
+Epoch 350/500 | 训练 MSE=2.7390e-01 mono=1.1785e-02 | 验证 MSE=1.7639e-01 mono=1.4340e-02
+早停于 epoch 389
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off/ProfileNet_ne.pt
+最优验证损失: 2.3657e-01
+
+模型已保存至 /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off
+============================================================
+[ ne /         LSTM /    mono_off] OK  87.4 min
+Epoch 400/500 | train MSE=2.6867e-01 mono=2.4374e-02 | val MSE=1.4795e-01 mono=2.2509e-02
+Early stopping at epoch 412
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off/LSTM_ne.pt
+Best val loss: 2.3533e-01
+
+LSTM models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off
+============================================================
+[ ne /         LSTM /     bdy_off] OK  59.6 min
+Epoch 250/500 | train MSE=2.8360e-01 mono=1.3306e-02 | val MSE=1.5714e-01 mono=6.9586e-03
+Early stopping at epoch 281
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off/LSTM_ne.pt
+Best val loss: 2.2251e-01
+
+LSTM models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off
+============================================================
+[ ne /         LSTM /  smooth_off] OK  73.9 min
+Epoch 300/500 | train MSE=2.4456e-01 mono=2.6770e-02 | val MSE=1.1447e-01 mono=1.7297e-02
+Early stopping at epoch 347
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off/LSTM_ne.pt
+Best val loss: 1.1743e-01
+
+LSTM models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off
+============================================================
+[ ne /         LSTM /     log_off] OK  95.5 min
+Epoch 400/500 | train MSE=2.6621e-01 mono=7.2541e-03 | val MSE=1.4959e-01 mono=1.2309e-02
+Early stopping at epoch 448
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off/LSTM_ne.pt
+Best val loss: 2.2596e-01
+
+LSTM models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off
+============================================================
+[ ne /       CNN-1D /    mono_off] OK  12.6 min
+Epoch 450/500 | train MSE=2.8922e-01 mono=3.6526e-02 | val MSE=1.3357e-01 mono=8.2479e-02
+Epoch 500/500 | train MSE=2.8994e-01 mono=4.0595e-02 | val MSE=1.3268e-01 mono=8.2294e-02
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off/CNN_ne.pt
+Best val loss: 3.1236e-01
+
+CNN-1D models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off
+============================================================
+[ ne /       CNN-1D /     bdy_off] OK  13.7 min
+Epoch 450/500 | train MSE=2.8772e-01 mono=4.4031e-02 | val MSE=1.2582e-01 mono=8.6709e-02
+Epoch 500/500 | train MSE=2.5946e-01 mono=4.3403e-02 | val MSE=1.2540e-01 mono=8.6092e-02
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off/CNN_ne.pt
+Best val loss: 2.9529e-01
+
+CNN-1D models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off
+============================================================
+[ ne /       CNN-1D /  smooth_off] OK  10.3 min
+Epoch 400/500 | train MSE=1.7746e-01 mono=1.2295e-01 | val MSE=8.3677e-02 mono=1.7414e-01
+Early stopping at epoch 414
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off/CNN_ne.pt
+Best val loss: 1.3126e-01
+
+CNN-1D models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off
+============================================================
+[ ne /       CNN-1D /     log_off] OK  11.9 min
+Epoch 450/500 | train MSE=3.0017e-01 mono=3.8864e-02 | val MSE=1.6718e-01 mono=8.1516e-02
+Early stopping at epoch 485
+Model saved → /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off/CNN_ne.pt
+Best val loss: 3.1790e-01
+
+CNN-1D models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off
+============================================================
+[ ne /  Transformer /    mono_off] OK  3.2 min
+Epoch 100/500 | train MSE=3.0002e-01 mono=1.5194e-02 | val MSE=2.0500e-01 mono=2.1013e-02
+Early stopping at epoch 132
+Model saved -> /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off/Transformer_ne.pt
+Best val loss: 2.6041e-01
+
+Transformer models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/mono_off
+============================================================
+[ ne /  Transformer /     bdy_off] OK  4.1 min
+Epoch 150/500 | train MSE=2.9722e-01 mono=1.3296e-02 | val MSE=1.8065e-01 mono=4.0150e-03
+Early stopping at epoch 174
+Model saved -> /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off/Transformer_ne.pt
+Best val loss: 2.3898e-01
+
+Transformer models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/bdy_off
+============================================================
+[ ne /  Transformer /  smooth_off] OK  3.3 min
+Epoch 100/500 | train MSE=2.6595e-01 mono=2.1363e-02 | val MSE=1.2896e-01 mono=6.7740e-03
+Early stopping at epoch 129
+Model saved -> /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off/Transformer_ne.pt
+Best val loss: 1.2613e-01
+
+Transformer models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/smooth_off
+============================================================
+[ ne /  Transformer /     log_off] OK  4.0 min
+Epoch 150/500 | train MSE=2.7495e-01 mono=1.3981e-02 | val MSE=1.4015e-01 mono=5.0115e-03
+Early stopping at epoch 154
+Model saved -> /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off/Transformer_ne.pt
+Best val loss: 2.3533e-01
+
+Transformer models saved in /home/fusion/imd/auto12/12test/fit/profile_nn_models_ablation_pc_ne/log_off
+============================================================

@@ -1,7 +1,13 @@
 % =============================================================================
-% Fig 1: DeepONet Architecture Schematic for TS Profile Fitting
+% Fig 1: DeepONet Architecture Schematic for Profile Fitting
+% 修改版（2026-11-04，按导师批注优化）：
+%   ① 分支网络改为四种 DeepONet 编码器变体：ProfileNet/LSTM/Transformer/CNN-DeepONet
+%      （原图误将控制组 CNN-1D 画入分支网络——CNN-1D 不经主干 z，现独立成路）；
+%   ② 参数与正文统一：67K/76K/136K/79K（DeepONet 变体）/66K（CNN-1D 控制组）；
+%   ③ 标签白底填充（glabel），消除线条与文字遮挡；
+%   ④ BiLSTM→LSTM；N=5~39（39 道 TS 通道）。
+% 原始版本（保留参考）：见 论文计划.md 第二十一节。
 % Compile standalone: pdflatex fig1_architecture.tex
-% Or embed in manuscript: \input{fig1_architecture.tex}
 % =============================================================================
 \documentclass[tikz,border=5pt]{standalone}
 \usepackage{amsmath,amssymb}
@@ -13,93 +19,87 @@
     node distance=8mm,
     box/.style={rectangle,draw,rounded corners=3pt,align=center,minimum width=22mm,minimum height=10mm,font=\footnotesize},
     widebox/.style={box,minimum width=100mm},
-    encoder/.style={box,fill=blue!10,minimum height=14mm},
+    encoder/.style={box,fill=blue!10,minimum height=16mm,minimum width=24mm},
     arrow/.style={-{Stealth},thick},
     label/.style={font=\footnotesize\itshape},
+    glabel/.style={font=\footnotesize\bfseries,fill=white,inner sep=1.5pt},
 ]
 
 % ===== Input =====
 \node[widebox,fill=gray!10] (input) {
     \textbf{Scattered Diagnostic Points}\\
-    $\{(\rho_i, y_i)\}_{i=1}^N,\; N=5\sim35$\\
-    {\footnotesize(no IQR cleaning; Te in eV, ne in $10^{19}$ m$^{-3}$, Ti in keV)}
+    $\{(\rho_i, y_i)\}_{i=1}^N,\; N=5\sim39$\\
+    {\footnotesize(no IQR cleaning; $T_e$ in eV, $n_e$ in $10^{19}$ m$^{-3}$, $T_i$ in keV)}
 };
 
-% ===== Four Encoders (Branch Nets) =====
-\node[encoder,below left=12mm and 2mm of input.south west] (profilenet) {
+% ===== Four DeepONet Encoders (Branch Nets) =====
+\node[encoder,below left=14mm and 2mm of input.south west] (profilenet) {
     \textbf{ProfileNet}\\
-    58K params\\
+    67K params\\
     {\footnotesize SetEncoder}\\
     {\footnotesize perm. invariant}
 };
 \node[encoder,right=of profilenet] (lstm) {
-    \textbf{BiLSTM}\\
-    175K params\\
-    {\footnotesize 2-layer, hid=64}\\
+    \textbf{LSTM}\\
+    76K params\\
+    {\footnotesize bidirectional, hid=64}\\
     {\footnotesize $\rho$-sorted input}
 };
 \node[encoder,right=of lstm] (transformer) {
     \textbf{Transformer}\\
-    127K params\\
+    136K params\\
     {\footnotesize 2-layer, 4-head}\\
     {\footnotesize learnable pos-enc}
 };
-\node[encoder,right=of transformer] (cnn) {
-    \textbf{CNN-1D}\\
-    80K params\\
-    {\footnotesize 4$\times$ResBlock}\\
-    {\footnotesize (control group)}
+\node[encoder,right=of transformer] (cnn_do) {
+    \textbf{CNN-DeepONet}\\
+    79K params\\
+    {\footnotesize Conv1d + ResBlocks}\\
+    {\footnotesize (CNN encoder)}
 };
 
-% Connect input to encoders using coordinate trick
+% Connect input to encoders
 \coordinate (in_bottom) at (input.south);
 \draw[arrow] (in_bottom) -- ++(0,-5mm) -| (profilenet.north);
 \draw[arrow] (in_bottom) -- ++(0,-5mm) -| (lstm.north);
 \draw[arrow] (in_bottom) -- ++(0,-5mm) -| (transformer.north);
-\draw[arrow] (in_bottom) -- ++(0,-5mm) -| (cnn.north);
-
-% ===== Ti Dual Encoder annotation =====
-\node[box,fill=yellow!15,dashed,below=2mm of profilenet.south east,xshift=5mm,font=\scriptsize] (tidual) {
-    \textbf{Ti dual-encoder}:\\
-    TXCS scatter + Te ped. ($\rho\geq 0.88$)\\
-    $\to$ concat $\to$ MLP(256$\to$128)
-};
+\draw[arrow] (in_bottom) -- ++(0,-5mm) -| (cnn_do.north);
 
 % ===== Latent Vector =====
-\node[widebox,fill=green!8,below=16mm of profilenet.south west,yshift=-10mm] (z) {
+\node[widebox,fill=green!8,below=38mm of input.south,minimum width=70mm] (z) {
     \textbf{Latent Vector} $\mathbf{z}\in\mathbb{R}^{128}$
 };
 
 % Encoder outputs to z
-\draw[arrow] (profilenet.south) -- ++(0,-4mm) -| (z.north west);
-\draw[arrow] (lstm.south) -- ++(0,-4mm) -| (z.north);
-\draw[arrow] (transformer.south) -- ++(0,-4mm) -| (z.north);
-\draw[arrow] (cnn.south) -- ++(0,-4mm) -| (z.north east);
+\draw[arrow] (profilenet.south) -- ++(0,-6mm) -| (z.north west);
+\draw[arrow] (lstm.south) -- ++(0,-6mm) -| (z.north);
+\draw[arrow] (transformer.south) -- ++(0,-6mm) -| (z.north);
+\draw[arrow] (cnn_do.south) -- ++(0,-6mm) -| (z.north east);
 
 % ===== CoordDecoder (Trunk Net) =====
-\node[box,fill=red!8,right=32mm of z.east,minimum width=38mm,minimum height=18mm] (coorddecoder) {
+\node[box,fill=red!8,right=32mm of z.east,minimum width=40mm,minimum height=18mm] (coorddecoder) {
     \textbf{CoordDecoder (Trunk Net)}\\
     MLP(1$\to$128$\to$128, SiLU)\\
     $\rho \mapsto \mathbf{b}(\rho)\in\mathbb{R}^{128}$
 };
 
 % ===== Output =====
-\node[widebox,fill=orange!10,above=of coorddecoder.north east,yshift=5mm] (output) {
+\node[widebox,fill=orange!10,above=16mm of coorddecoder.north,minimum width=54mm] (output) {
     \textbf{Output Profile}\\
     $\hat{y}(\rho) = \mathrm{Softplus}\!\left(\sum_{k=1}^{128} z_k\cdot b_k(\rho)\right)$\\
     {\footnotesize 201-point uniform grid on $\rho\in[0,1]$}
 };
 
 % Connections
-\draw[arrow] (z.east) -- node[label,above] {$\mathbf{z}\cdot\mathbf{b}(\rho)$} (coorddecoder.west);
-\draw[arrow] (coorddecoder.north) |- (output.west);
+\draw[arrow] (z.east) -- node[glabel,above] {$\mathbf{z}\cdot\mathbf{b}(\rho)$} (coorddecoder.west);
+\draw[arrow] (coorddecoder.north) -- (output.south);
 
 % PCHIP post-processing arrow
 \node[right=5mm of output.east,font=\footnotesize] (pchip) {PCHIP\\monotonic};
 \draw[arrow] (output.east) -- (pchip.west);
 
 % ===== Loss Function box (left side) =====
-\node[box,fill=purple!5,left=32mm of z.west,minimum width=35mm,text width=32mm,font=\footnotesize] (loss) {
+\node[box,fill=purple!5,left=28mm of z.west,minimum width=36mm,text width=32mm,font=\footnotesize] (loss) {
     \textbf{Physics-Constrained Loss}\\[2pt]
     $\mathcal{L} = \mathcal{L}_{\text{MSE}} + w_{\log}\mathcal{L}_{\log}$\\
     $+ \lambda_1\mathcal{L}_{\text{mono}} + \lambda_2\mathcal{L}_{\text{bdy}}$\\
@@ -107,15 +107,30 @@
 };
 \draw[arrow,dashed] (loss.east) -- (z.west);
 
+% ===== Ti Dual Encoder annotation (bottom-left, clear of all paths) =====
+\node[box,fill=yellow!15,dashed,below=10mm of loss.south west,font=\scriptsize] (tidual) {
+    \textbf{$T_i$ dual-encoder (all five architectures)}:\\
+    TXCS scatter + $T_e$ ped. ($\rho\geq 0.88$)\\
+    $\to$ concat $\to$ MLP(256$\to$128)
+};
+
+% ===== Control group: CNN-1D (separate path, no trunk) =====
+\node[box,fill=blue!5,dashed,below=14mm of z.south,minimum width=88mm] (cnn1d) {
+    \textbf{Control: CNN-1D (66K params, no branch-trunk structure)}\\
+    {\footnotesize same scattered input $\to$ linear interp to 201-pt grid [values, mask]}\\
+    {\footnotesize $\to$ pure Conv1d encoder--decoder ($4\times$ResBlock, no BatchNorm) $\to$ direct 201-pt output}
+};
+\node[glabel,above=0.5mm of cnn1d.north west] {Control group};
+
 % ===== Labels =====
-\node[font=\small\bfseries,above=2mm of input.north] {Input};
-\node[font=\small\bfseries,left=2mm of profilenet.west] {Branch Nets};
-\node[font=\small\bfseries,left=2mm of coorddecoder.west] {Trunk Net};
+\node[glabel,above=2mm of input.north] {Input};
 
 % ===== Group boxes =====
 \begin{scope}[on background layer]
-    \node[draw=gray,inner sep=6mm,rounded corners=5pt,fit=(profilenet)(cnn)(tidual),label={[anchor=north west]north west:\textbf{Encoder (4 variants)}}] {};
-    \node[draw=gray,inner sep=6mm,rounded corners=5pt,fit=(coorddecoder),label={[anchor=north west]north west:\textbf{Decoder (shared)}}] {};
+    \node[draw=gray,inner sep=6mm,rounded corners=5pt,fit=(profilenet)(lstm)(transformer)(cnn_do),
+          label={[glabel]north west:Encoder: 4 DeepONet variants (Branch Nets)}] {};
+    \node[draw=gray,inner sep=6mm,rounded corners=5pt,fit=(coorddecoder),
+          label={[glabel]north west:Decoder (shared)}] {};
 \end{scope}
 
 \end{tikzpicture}

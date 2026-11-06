@@ -100,12 +100,13 @@ def load_scatter(shot, time_dir, diag):
 # 选择代表性时间点
 # ================================================================
 
-def select_representative_points(metas, n=2, mode='H'):
+def select_representative_points(metas, n=2, mode='H', require_ti=False):
     """选 H98 最高/最低的 n 个时间点（优先来自不同炮号）。
 
     H-mode: H98 >= 0.7, 排除 H98==0（无效值），按 H98 降序。
     L-mode: H98 < 0.7, 排除 H98==0, 按 H98 升序。
     若有效点不足，用最低 H98 的 H-mode 点代替。
+    require_ti=True 时仅保留有 TXCS Ti 数据的点（如 156900 无 TXCS，图5 排除之）。
     """
     scored_all = []
     for (shot, td), meta in metas.items():
@@ -119,6 +120,11 @@ def select_representative_points(metas, n=2, mode='H'):
 
     # 排除 H98 == 0 的无效数据
     valid = [(s, td, h, m) for s, td, h, m in scored_all if h > 0.001]
+
+    # === 修改版：可选要求 Ti 数据（图5 排除无 TXCS 的 156900 列）===
+    if require_ti:
+        valid = [(s, td, h, m) for s, td, h, m in valid
+                 if load_scatter(s, td, 'Ti')[0] is not None]
 
     if mode == 'H':
         # === 修改版：选 H 模典型点（最接近 H 模 H98 中位数的点；
@@ -154,6 +160,18 @@ def select_representative_points(metas, n=2, mode='H'):
             # 无真 L-mode，用最低 H98 的 H-mode 代替
             scored = sorted(valid, key=lambda x: x[2])
 
+    # === 修改版：唯一炮号不足 n 时按原排序回填同炮其他时间点
+    # （图5 排除无 TXCS 的 156900 后 L-mode 仅剩 2 炮，需回填保持 3 列）
+    # 原始版本（保留参考）：
+    # selected = []
+    # used_shots = set()
+    # for shot, td, h98, meta in scored:
+    #     if shot not in used_shots:
+    #         selected.append((shot, td, h98, meta))
+    #         used_shots.add(shot)
+    #     if len(selected) >= n:
+    #         break
+    # return selected
     selected = []
     used_shots = set()
     for shot, td, h98, meta in scored:
@@ -162,6 +180,12 @@ def select_representative_points(metas, n=2, mode='H'):
             used_shots.add(shot)
         if len(selected) >= n:
             break
+    if len(selected) < n:
+        for shot, td, h98, meta in scored:
+            if (shot, td, h98, meta) not in selected:
+                selected.append((shot, td, h98, meta))
+            if len(selected) >= n:
+                break
     return selected
 
 
@@ -309,19 +333,35 @@ def fig_hmode_overlay(metas):
                 ax.fill_between(rho_b, lower_b, upper_b, color='gray',
                                 alpha=0.18, linewidth=0, zorder=0.5)
 
-            # 各方法
+            # === 修改版：统计实际画出的曲线数，空面板加显式注解
+            # （如 156900 无 TXCS → Ti 面板空，需标注而非留白）
+            # 原始版本（保留参考）：
+            # for method in ALL_METHODS:
+            #     ms = METHOD_SPECS[method]
+            #     x, y = load_profile(shot, td, method, diag)
+            #     if x is not None and y is not None:
+            #         ax.plot(x, y, color=ms['color'], ls=ms['ls'], lw=ms['lw'],
+            #                 label=ms['label'], zorder=2)
+            n_plotted = 0
             for method in ALL_METHODS:
                 ms = METHOD_SPECS[method]
                 x, y = load_profile(shot, td, method, diag)
                 if x is not None and y is not None:
                     ax.plot(x, y, color=ms['color'], ls=ms['ls'], lw=ms['lw'],
                             label=ms['label'], zorder=2)
+                    n_plotted += 1
 
             ax.set_xlabel(r'$\rho$', fontsize=10)
             ax.set_ylabel(spec['ylabel'], fontsize=10)
             ax.set_xlim(0, 1)
             ax.set_title(f'Shot {shot}  {td}s  (H98={h98:.2f})', fontsize=10)
             ax.grid(True, alpha=0.3)
+
+            if sx is None and n_plotted == 0:
+                reason = {'Ti': 'TXCS unavailable'}.get(diag, 'diagnostic unavailable')
+                ax.text(0.5, 0.5, f'No {diag} data\n({reason})',
+                        transform=ax.transAxes, ha='center', va='center',
+                        fontsize=11, color='gray', style='italic')
 
             # 验收区间通过率（QC 报告用，不画在图上）
             for method in NN_METHODS:
@@ -364,7 +404,12 @@ def fig_hmode_overlay(metas):
 
 def fig_lmode_overlay(metas):
     """3 diag × 2 columns L-mode overlay。若无 L-mode，用最低 H98 代表。"""
-    selected = select_representative_points(metas, n=3, mode='L')
+    # === 修改版：require_ti=True 排除无 TXCS 的 156900，图5 保持完整 3×3
+    # 原始版本（保留参考）：
+    # selected = select_representative_points(metas, n=3, mode='L')
+    selected = select_representative_points(metas, n=3, mode='L', require_ti=True)
+    # 按 H98 升序排布列（选点函数按炮号多样性排序，直接绘图会出现 H98 非单调列序）
+    selected = sorted(selected, key=lambda x: x[2])
     if not selected:
         print('  No pure L-mode, using lowest-H98 points')
         scored = [(s, td, meta.get('h98', 99), meta) for (s, td), meta in metas.items()]
@@ -399,12 +444,23 @@ def fig_lmode_overlay(metas):
                 ax.fill_between(rho_b, lower_b, upper_b, color='gray',
                                 alpha=0.18, linewidth=0, zorder=0.5)
 
+            # === 修改版：统计实际画出的曲线数，空面板加显式注解
+            # （156900 无 TXCS → 其 Ti 面板空，需标注而非留白）
+            # 原始版本（保留参考）：
+            # for method in ALL_METHODS:
+            #     ms = METHOD_SPECS[method]
+            #     x, y = load_profile(shot, td, method, diag)
+            #     if x is not None and y is not None:
+            #         ax.plot(x, y, color=ms['color'], ls=ms['ls'], lw=ms['lw'],
+            #                 label=ms['label'], zorder=2)
+            n_plotted = 0
             for method in ALL_METHODS:
                 ms = METHOD_SPECS[method]
                 x, y = load_profile(shot, td, method, diag)
                 if x is not None and y is not None:
                     ax.plot(x, y, color=ms['color'], ls=ms['ls'], lw=ms['lw'],
                             label=ms['label'], zorder=2)
+                    n_plotted += 1
 
             ax.set_xlabel(r'$\rho$', fontsize=10)
             ax.set_ylabel(spec['ylabel'], fontsize=10)
@@ -412,6 +468,12 @@ def fig_lmode_overlay(metas):
             mode_str = 'L' if h98 < 0.7 else f'H({h98:.2f})'
             ax.set_title(f'Shot {shot}  {td}s  H98={h98:.2f} [{mode_str}]', fontsize=10)
             ax.grid(True, alpha=0.3)
+
+            if sx is None and n_plotted == 0:
+                reason = {'Ti': 'TXCS unavailable'}.get(diag, 'diagnostic unavailable')
+                ax.text(0.5, 0.5, f'No {diag} data\n({reason})',
+                        transform=ax.transAxes, ha='center', va='center',
+                        fontsize=11, color='gray', style='italic')
 
     handles, labels = axes[0][0].get_legend_handles_labels()
     fig.legend(handles, labels, loc='lower center', ncol=6, fontsize=10,
@@ -429,7 +491,16 @@ def fig_lmode_overlay(metas):
 
 def fig_pedestal_zoom(metas):
     """Te pedestal zoom (ρ=0.85-1.0) — 动态列数。"""
-    selected = select_representative_points(metas, n=3, mode='H')
+    # === 修改版：选点与图 2 完全一致（QC 过滤 + 验收率并列），
+    # 使图 6 成为图 2 Te 面板的台基放大，并叠加同口径验收区间
+    # 原始版本（保留参考）：
+    # selected = select_representative_points(metas, n=3, mode='H')
+    # if not selected:
+    #     scored = [(s, td, meta.get('h98', 0), meta) for (s, td), meta in metas.items()]
+    #     scored.sort(key=lambda x: x[2], reverse=True)
+    #     selected = [(s, td, h, m) for s, td, h, m in scored[:3]]
+    scored_all = select_representative_points(metas, n=len(metas), mode='H')
+    selected = filter_by_qc(scored_all, 3)
     if not selected:
         scored = [(s, td, meta.get('h98', 0), meta) for (s, td), meta in metas.items()]
         scored.sort(key=lambda x: x[2], reverse=True)
@@ -444,6 +515,14 @@ def fig_pedestal_zoom(metas):
 
     for col, (shot, td, h98, meta) in enumerate(selected):
         ax = axes[col]
+
+        # === 修改版：验收区间阴影（与图 2/图 5 同口径），台基区体现评价体系 ===
+        band = build_acceptance_band(shot, td, 'Te')
+        if band is not None:
+            rho_b, lower_b, upper_b, _ = band
+            mask = rho_b >= 0.80
+            ax.fill_between(rho_b[mask], lower_b[mask], upper_b[mask],
+                            color='gray', alpha=0.18, linewidth=0, zorder=0.5)
 
         sx, sy = load_scatter(shot, td, 'Te')
         if sx is not None and sy is not None:
