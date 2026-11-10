@@ -25,10 +25,10 @@
 \tolerance=2000
 
 % ---- Metadata ----
-\title{DeepONet-Based Neural Network for Plasma Profile Fitting \\ on EAST Tokamak}
+\title{DeepONet-Based Neural Network for Key Plasma Parameter Profile Fitting \\ on EAST Tokamak}
 
 \author{%
-C.Y. Hu$^{a,b,c}$, Q. Zang$^{c,\ast}$\thanks{Corresponding author. E-mail address: zangq@ipp.ac.cn (Q. Zang).} \\[4pt]
+C.Y. Hu$^{a,b,c}$, Q. Zang$^{c,\ast}$, J.H. Hu$^{c}$\thanks{Corresponding author. E-mail address: zangq@ipp.ac.cn (Q. Zang).} \\[4pt]
 $^a$ Anhui University of Science and Technology, Huainan 232001, China \\
 $^b$ Institute of Energy, Hefei Comprehensive National Science Center \\
 (Anhui Energy Laboratory), Hefei 230031, China \\
@@ -46,13 +46,13 @@ Hefei 230031, China
 
 \begin{abstract}
 \small
-Thomson Scattering (TS) diagnostics on EAST measure electron temperature ($T_e$) and density ($n_e$) at 39 spatial channels; reconstructing the discrete measurements into high-spatial-resolution profiles is a prerequisite for transport and equilibrium analysis. The established modified hyperbolic tangent (mtanh) method relies on diagnostic-specific branches and hand-tuned parameters, limiting scalability to thousands of annual discharges. We propose a DeepONet-based neural network that replaces the seven-step mtanh pipeline with a single 14 ms forward pass, trained on (scattered points, mtanh-fitted profile) pairs from 161 EAST discharges. Five architectures are compared. ProfileNet, LSTM, Transformer, and CNN-DeepONet share one CoordDecoder trunk and one physics-constrained loss; a pure CNN-1D acts as a control. On 89 unseen test profiles (7 shots, 33 time points) spanning L-mode to strong H-mode ($T_e$ = 0.2--7.2 keV), the networks achieve mean absolute errors of $T_e$ = 0.34--0.49 keV, $n_e$ = 0.06--0.08 (10\textsuperscript{19} m\textsuperscript{-3}), and $T_i$ = 0.07--0.15 keV relative to the mtanh baseline.
+Thomson Scattering (TS) diagnostics on EAST measure electron temperature ($T_e$) and density ($n_e$) at 39 spatial channels, supplemented by a reflectometer (Refl) for $n_e$ and an X-ray crystal spectrometer (TXCS) for ion temperature ($T_i$); reconstructing the discrete measurements into high-spatial-resolution profiles is a prerequisite for transport and equilibrium analysis. The established modified hyperbolic tangent (mtanh) method relies on diagnostic-specific branches and hand-tuned parameters, limiting scalability to thousands of annual discharges. We propose a DeepONet-based neural network that replaces the seven-step mtanh pipeline with a single 14 ms forward pass, trained on (scattered points, mtanh-fitted profile) pairs from 161 EAST discharges. Five architectures are compared. ProfileNet, LSTM, Transformer, and CNN-DeepONet share one CoordDecoder trunk and one physics-constrained loss; a pure CNN-1D acts as a control. On 89 unseen test profiles (7 shots, 33 time points) spanning L-mode to strong H-mode ($T_e$ = 0.2--7.2 keV), the networks achieve mean absolute errors of $T_e$ = 0.34--0.49 keV, $n_e$ = 0.06--0.08 (10\textsuperscript{19} m\textsuperscript{-3}), and $T_i$ = 0.07--0.15 keV relative to the mtanh baseline.
 
-Ablation shows that removing the physics constraints lowers the $T_e$ test-set mean MAE of ProfileNet and Transformer by 10.9\% and 12.1\%, respectively, while CNN-1D and LSTM degrade by 32.5\% and 18.8\%. The branch--trunk dot product confines outputs to smooth basis combinations---structural regularization for static encoders; the recurrent branch still needs explicit constraints. A per-profile Gaussian-process baseline is more accurate in-sample but $\sim$15$\times$ slower. A controlled CNN-DeepONet variant (CNN encoder plus shared trunk) resolves the confound: the trunk decoder cuts $T_i$ error by 50\% but not $T_e$ or $n_e$. No architecture is best for all diagnostics; we recommend a diagnostic-matched ensemble.
+Ablation shows that removing the physics constraints (monotonicity, axis-symmetry boundary, and smoothness penalties plus the log-space loss) lowers the $T_e$ test-set mean MAE of ProfileNet and Transformer by 10.9\% and 12.1\%, respectively, while CNN-1D and LSTM degrade by 32.5\% and 18.8\%. The branch--trunk dot product confines outputs to smooth basis combinations---structural regularization for static encoders; the recurrent branch still needs explicit constraints. A per-profile Gaussian-process baseline is more accurate in-sample but $\sim$15$\times$ slower. A controlled CNN-DeepONet variant (CNN encoder plus shared trunk) resolves the confound: the trunk decoder cuts $T_i$ error by 50\% but not $T_e$ or $n_e$. No architecture is best for all diagnostics; after the accuracy, ablation, and acceptance-band comparisons, we select CNN-1D, ProfileNet, and LSTM as the fitting models for $T_e$, $n_e$, and $T_i$, respectively.
 
 \end{abstract}
 
-\noindent\textbf{Keywords}: EAST tokamak, plasma profile fitting, DeepONet, neural network, physics-constrained learning
+\noindent\textbf{Keywords}: EAST tokamak, key plasma parameter profile fitting, DeepONet, neural network, physics-constrained learning
 
 % ===========================================================================
 % 1. Introduction
@@ -65,7 +65,7 @@ The standard profile fitting method on EAST employs a modified hyperbolic tangen
 
 Machine learning has reached fusion diagnostics as well: Gaussian Process Regression for profile fitting~\cite{gpr_profiles,gpr_review}, Bayesian integrated data analysis~\cite{ida_east}, neural networks for TS temporal super-resolution~\cite{diag2diag}, and CNN-based density profile reconstruction~\cite{lan_cnn_east}. The Deep Operator Network (DeepONet)~\cite{deeponet} is a neural architecture specifically designed to learn mappings between function spaces, separating an operator $G: u \mapsto G(u)$ into a branch network encoding the input function and a trunk network encoding the output domain~\cite{physics_informed_deeponet,pinn_review}. The branch-trunk form has one property we rely on throughout: the output $\hat{y}(\rho) = \sum b_k \cdot t_k(\rho)$ is always a linear combination of smooth basis functions. Non-physical oscillations are excluded by construction, and we treat the architecture itself as \textit{structural regularization} for profile fitting.
 
-In this work, we propose a DeepONet-based neural network that replaces the seven-step mtanh pipeline with a single $\sim$14 ms forward pass (the seven steps arise from mtanh's region-partitioned parametrization: separate core-spline and pedestal-mtanh fits, plus data-cleaning, smooth-transition, and left-boundary-correction stages). Five architectures are compared---four (ProfileNet (SetEncoder), BiLSTM, Transformer, and CNN-DeepONet) share a common CoordDecoder and physics-constrained loss, while a pure CNN-1D serves as a control group without the branch-trunk structure---enabling a controlled study of architectural inductive biases. Our contributions include: (1) to the best of our knowledge, the first application of DeepONet to EAST TS profile fitting; (2) a systematic comparison of five architectures (four DeepONet encoder variants plus the pure CNN-1D control group) under unified data and training conditions, concluding that no single architecture is optimal everywhere and that the best encoder depends on how each diagnostic samples space (Section 4.2); (3) a controlled CNN-DeepONet variant that resolves the encoder/decoder confound, showing the shared trunk decoder is beneficial for sparse diagnostics ($T_i$) but not dense ones ($T_e$, $n_e$); (4) ablation experiments---including a per-constraint localization of each physics term---showing that the branch-trunk structure alone regularizes the static encoders (which improve slightly without the physics constraints), while the sequential encoders still need the explicit constraints; (5) discovery of a diagnostic-architecture matching pattern reflecting intrinsic differences in diagnostic spatial sampling. In brief, the methodological novelty of this work lies in two ideas: treating the operator-learning structure itself as a built-in regularizer, and designing the comparison (shared trunk, controlled CNN-DeepONet variant, unified physics-constrained loss) so that this claim can be tested rather than merely assumed.
+In this work, we propose a DeepONet-based neural network that replaces the seven-step mtanh pipeline with a single $\sim$14 ms forward pass (the seven steps arise from mtanh's region-partitioned parametrization: separate core-spline and pedestal-mtanh fits, plus data-cleaning, smooth-transition, and left-boundary-correction stages). Five architectures are compared---four (ProfileNet (SetEncoder), BiLSTM, Transformer, and CNN-DeepONet) share a common CoordDecoder and physics-constrained loss, while a pure CNN-1D serves as a control group without the branch-trunk structure---enabling a controlled study of architectural inductive biases. Our contributions include: (1) to the best of our knowledge, the first application of DeepONet to key plasma parameter profile fitting on EAST; (2) a systematic comparison of five architectures (four DeepONet encoder variants plus the pure CNN-1D control group) under unified data and training conditions, concluding that no single architecture is optimal everywhere and that the best encoder depends on how each diagnostic samples space (Section 4.2); (3) a controlled CNN-DeepONet variant that resolves the encoder/decoder confound, showing the shared trunk decoder is beneficial for sparse diagnostics ($T_i$) but not dense ones ($T_e$, $n_e$); (4) ablation experiments---including a per-constraint localization of each physics term---showing that the branch-trunk structure alone regularizes the static encoders (which improve slightly without the physics constraints), while the sequential encoders still need the explicit constraints; (5) discovery of a diagnostic-architecture matching pattern reflecting intrinsic differences in diagnostic spatial sampling. In brief, the methodological novelty of this work lies in two ideas: treating the operator-learning structure itself as a built-in regularizer, and designing the comparison (shared trunk, controlled CNN-DeepONet variant, unified physics-constrained loss) so that this claim can be tested rather than merely assumed.
 
 % ===========================================================================
 % 2. Method
@@ -178,10 +178,9 @@ All models are trained with AdamW optimizer (learning rate $10^{-3}$, weight dec
 % ===========================================================================
 % 3. Results
 % ===========================================================================
-\section{Results}
-\label{sec:results}
+\section{Results}\label{sec:results}
 
-\subsection{Fitting Accuracy: Five Architectures vs. mtanh}
+\subsection{Overall Fitting Accuracy and Statistical Tests}
 
 Table~\ref{tab:metrics} presents the overall fitting accuracy of the five neural network architectures relative to the mtanh baseline across all 33 test time points (89 unique profiles; 445 NN profile predictions). The mean absolute error (MAE) is the primary metric. Because absolute errors are not directly comparable across plasma modes (the H-mode test shots reach $T_e$ up to 7.2 keV), mean relative errors (MeanRel\%) are reported by mode in the Appendix (Table~\ref{tab:meanrel}); RMSE and MaxAE exhibit the same architecture rankings as MAE and are omitted for brevity.
 
@@ -236,70 +235,13 @@ Figure~\ref{fig:boxplot} shows the MAE distribution across all test time points 
 \label{fig:boxplot}
 \end{figure}
 
-\subsection{Comparison with Gaussian Process Regression}
+In the following, ablation experiments and effect analyses are presented per physical quantity: $T_e$ (Section 3.2), $n_e$ (Section 3.3), and $T_i$ (Section 3.4); cross-diagnostic comparisons and engineering value follow in Sections 3.5--3.6.
 
-Gaussian process regression (GPR) is the established ML alternative for profile fitting, and a natural question is how the DeepONet compares. We fit a per-profile GPR (RBF kernel with white noise, hyperparameters optimized per profile by marginal likelihood) directly to the raw diagnostic scatter of each test point, and compare the fit-to-scatter MAE with the mtanh fit and with the stored ProfileNet profile (Table~\ref{tab:gpr}). ProfileNet is used as the NN representative because it shares the same trunk structure with the other DeepONet variants and is the most representative; the table lists only the GPR fit time because all five NN architectures share the same 14--19 ms inference latency (Section 3.7). This comparison is deliberately asymmetric: GPR is a non-parametric model evaluated in-sample on the very points it fits, whereas the NN is trained offline to reproduce the mtanh reference and never sees the test scatter; the fit-to-scatter objective is therefore GPR's home ground.
+\subsection{Electron Temperature $T_e$ Analysis}
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{Fit-to-scatter MAE (mean $\pm$ std, interpolated to the raw diagnostic channel positions): per-profile RBF Gaussian process regression vs. the mtanh fit and the stored ProfileNet profile. GPR hyperparameters are optimized per profile; fit times are per profile on CPU.}
-\label{tab:gpr}
-\begin{tabular}{l c c c c}
-\toprule
-\textbf{Diagnostic} & \textbf{GPR} & \textbf{mtanh} & \textbf{ProfileNet} & \textbf{GPR fit time} \\
-\midrule
-$T_e$ (keV)       & 0.562$\pm$0.542 & 0.698$\pm$0.383 & 0.893$\pm$0.445 & $\sim$260 ms \\
-$n_e$ (10$^{19}$) & 0.286$\pm$0.101 & 0.333$\pm$0.114 & 0.437$\pm$0.088 & $\sim$240 ms \\
-$T_i$ (keV)    & 0.099$\pm$0.043 & 0.143$\pm$0.078 & 0.160$\pm$0.077 & $\sim$340 ms \\
-\bottomrule
-\end{tabular}
-\end{table}
+\subsubsection{Ablation Experiments: Physics Constraints vs. Architecture}
 
-GPR achieves the lowest fit-to-scatter MAE on all three diagnostics: 20\% better than mtanh for $T_e$ ($p=0.009$), 14\% better for $n_e$ ($p<0.001$), and 31\% better for $T_i$ ($p<0.001$). The DeepONet's fit-to-scatter error is the largest because that is not its training objective---it reproduces the mtanh reference---and because the raw scatter contains invalid high-value channels (e.g., 15 keV sentinel readings) that the mtanh pipeline and the NN mask or reject but that dominate this metric. The trade-off is clear: GPR costs 240--340 ms per profile ($\sim$15$\times$ the NN's 14--19 ms) with $O(N^3)$ scaling, requires per-profile hyperparameter optimization, and transfers nothing across discharges; the DeepONet provides uniform 14--19 ms inference, learns a dataset-level prior over 161 discharges, and generalizes without re-optimization. For bulk EAST processing---thousands of time points per campaign---the NN's latency and determinism dominate the comparison; for single high-value profiles where per-shot accuracy against the raw channels matters and a specialist can inspect the fit, GPR remains the better tool.
-
-\subsection{H-mode vs. L-mode: Cross-Regime Robustness}
-
-Figure~\ref{fig:hl} compares H-mode and L-mode MAE for each diagnostic-method combination. The neural networks demonstrate consistent performance across plasma regimes. The L-mode group includes the low-$T_e$ discharge 156900 (core $T_e$ down to 0.2 keV), which extends the comparison to colder L-mode conditions, and the H-mode group gains the 2025 discharge 158100 (six points at $H_{98} = 0.73$--$0.78$, near the H/L threshold), whose mild pedestals are fitted more accurately than the strong-pedestal cases of 156400. Figure~\ref{fig:lmode} shows the corresponding L-mode profile overlay: the models track the smoother L-mode profiles closely, consistent with the lower L-mode MAE in Table~\ref{tab:metrics}.
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.90\textwidth]{paper_results/figures/fig7_hl_comparison.png}
-\caption{H-mode vs. L-mode MAE comparison for each diagnostic and architecture. H-mode profiles (solid bars) correspond to $H_{98} \geq 0.7$; L-mode (hatched bars) to $0 < H_{98} < 0.7$.}
-\label{fig:hl}
-\end{figure}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.95\textwidth]{paper_results/figures/fig3_lmode_overlay.png}
-\caption{Typical L-mode profile fitting results: six methods compared on three representative L-mode time points across $T_e$, $n_e$, and $T_i$ diagnostics, with the same acceptance-band shading as Figure~\ref{fig:hmode}.}
-\label{fig:lmode}
-\end{figure}
-
-\subsection{Pedestal Region Fitting}
-
-The pedestal region ($\rho = 0.85$--$1.0$) is the most challenging part of H-mode profile fitting due to the steep gradient. Figure~\ref{fig:pedestal} shows a focused zoom of the $T_e$ pedestal region for the same representative H-mode time points as Figure~\ref{fig:hmode}, with the same acceptance-band shading. The NN methods generally track the mtanh pedestal shape well, though some architectures (particularly CNN-1D) show systematic deviations in the extreme edge region $\rho > 0.95$, where diagnostic measurements become sparse and noisy.
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.95\textwidth]{paper_results/figures/fig4_pedestal_zoom.png}
-\caption{Pedestal region zoom ($\rho = 0.85$--$1.0$) for $T_e$, showing all six methods on the same representative H-mode time points as Figure~\ref{fig:hmode}, with the same acceptance-band shading. The vertical dotted line at $\rho = 0.95$ marks the approximate separatrix position.}
-\label{fig:pedestal}
-\end{figure}
-
-\subsection{Core Peakedness}
-
-The core-to-edge peaking factor (peakedness $= y_{\text{core}} / y_{\text{edge}}$) is a key parameter for transport model validation. Figure~\ref{fig:peakedness} shows a scatter plot of NN-predicted peakedness versus mtanh reference peakedness across all test time points. The Pearson correlation coefficients vary by diagnostic and architecture (0.37--0.97): $n_e$ combinations are consistently high (0.91--0.97), $T_i$ intermediate (0.52--0.73), and $T_e$ most variable---CNN-1D (0.88) and Transformer (0.92) are high, while LSTM (0.37) and ProfileNet (0.42) are low, showing that peakedness fidelity is not fully determined by MAE. Overall, most combinations faithfully reproduce the relative core-to-edge peaking structure.
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.95\textwidth]{paper_results/figures/fig5_peakedness_scatter.png}
-\caption{Core peakedness ($y_{\text{core}} / y_{\text{edge}}$): NN predictions vs. mtanh reference. Each point represents one time point, colored by shot. The diagonal dashed line indicates perfect agreement; Pearson $r$ values are annotated.}
-\label{fig:peakedness}
-\end{figure}
-
-\subsection{Ablation Study: Physics Constraints vs. Architecture}
-
-To decouple the contributions of the physics-constrained loss function from the architectural inductive bias, we conducted an ablation experiment. Here ``physics constraints'' refers to the monotonicity ($\mathcal{L}_{\text{mono}}$), axis-symmetry boundary ($\mathcal{L}_{\text{bdy}}$), and smoothness ($\mathcal{L}_{\text{smooth}}$) penalty terms plus the log-space loss ($\mathcal{L}_{\log}$) of Section 2.4; the ``physics-off'' configuration sets all four to zero ($\lambda_1 = \lambda_2 = \lambda_3 = w_{\log} = 0$). Four architectures were retrained for $T_e$ under this configuration and compared with the original physics-constrained models; results are shown in Table~\ref{tab:ablation}.
+To decouple the contributions of the physics-constrained loss function from the architectural inductive bias, we conducted a two-level ablation experiment. Here ``physics constraints'' refers to the monotonicity ($\mathcal{L}_{\text{mono}}$), axis-symmetry boundary ($\mathcal{L}_{\text{bdy}}$), and smoothness ($\mathcal{L}_{\text{smooth}}$) penalty terms plus the log-space loss ($\mathcal{L}_{\log}$) of Section 2.4. The first level examines the on/off effect of the constraints as a whole: four architectures were retrained for $T_e$ in the ``physics-off'' configuration (all four terms set to zero, $\lambda_1 = \lambda_2 = \lambda_3 = w_{\log} = 0$) and compared with the original physics-constrained models (Table~\ref{tab:ablation}); the second level switches off one constraint at a time (below).
 
 \begin{table}[htbp]
 \centering\small
@@ -317,9 +259,9 @@ Transformer (DeepONet)  & 0.358 & 0.314 & \textbf{$-$12.1\%} (improved) \\
 \end{tabular}
 \end{table}
 
-The ablation results split into three behaviors. The pooling- and attention-based DeepONets improve when the physics constraints are removed (ProfileNet $-10.9\%$, Transformer $-12.1\%$); CNN-1D, which has no branch-trunk structure, degrades the most ($+32.5\%$); and LSTM degrades by $+18.8\%$ despite sharing the same trunk. The mechanical interpretation is deferred to Section 4.1; the immediate practical conclusion is that the branch-trunk structure alone is sufficient regularization for the static encoders (for which the physics terms slightly over-regularize), while the recurrent encoder still depends on the explicit constraints.
+The ablation results split into three behaviors. The pooling- and attention-based DeepONets improve when the physics constraints are removed (ProfileNet $-10.9\%$, Transformer $-12.1\%$)---because the trunk basis subspace already guarantees smooth outputs structurally, so the physics penalties slightly over-regularize them; CNN-1D, which has no branch-trunk structure, degrades the most ($+32.5\%$)---the smoothness term is its only guard against oscillations; and LSTM degrades by $+18.8\%$ despite sharing the same trunk---its recurrent branch can freely pick large, noise-fitting coefficient combinations. The mechanistic account is given in Section 4.1; the immediate practical conclusion is that the branch-trunk structure alone is sufficient regularization for the static encoders, while the recurrent encoder still depends on the explicit constraints.
 
-To localize the contribution of each physics term, we retrained the four architectures with exactly one constraint removed at a time (Table~\ref{tab:ablation_pc}, Figure~\ref{fig:ablation_pc}). The per-constraint results sharpen the three-way picture: (i) LSTM depends on the \textit{combination} of monotonicity, smoothness, and log terms---removing any one of them degrades it by 34--44\%---while the axis-symmetry term is irrelevant ($-1\%$); (ii) CNN-1D depends almost exclusively on the smoothness penalty ($+32\%$), and removing the other three individually leaves it unchanged or slightly improved---without a trunk, the smoothness term is its only guard against oscillations; (iii) for the static encoders the response is mixed term by term: ProfileNet is hurt by every single removal ($+5$--$17\%$) yet improves when all are removed ($-11\%$), while Transformer is hurt by removing the monotonicity and log terms ($+12\%$ each), barely affected by the boundary term ($+2\%$), essentially unchanged when smoothness is removed ($-1\%$), and improved when all constraints are removed ($-12\%$)---a non-additive interaction consistent with the constraints jointly over-regularizing these architectures. The axis-symmetry term $\mathcal{L}_{\text{bdy}}$ is the least important for all four architectures ($-9\%$ to $+5\%$), consistent with the data and the other penalties already enforcing $dT/d\rho|_{\rho=0}\approx 0$.
+The second level is the per-constraint ablation: each model is retrained with exactly one constraint switched off while the other three keep their default weights (Table~\ref{tab:ablation_pc}, Figure~\ref{fig:ablation_pc}). The per-constraint results sharpen the distinctions among the three behaviors: (i) LSTM depends on all three of monotonicity, smoothness, and log terms: removing any single one degrades it markedly ($+44\%$, $+44\%$, and $+34\%$, respectively), while the axis-symmetry term is irrelevant ($-1\%$); (ii) CNN-1D depends almost exclusively on the smoothness penalty ($+32\%$), and removing the other three individually leaves it unchanged or slightly improved---without a trunk, the smoothness term is its only guard against oscillations; (iii) for the static encoders the response is mixed term by term: ProfileNet is hurt by every single removal ($+5$--$17\%$) yet improves when all are removed ($-11\%$), while Transformer is hurt by removing the monotonicity and log terms ($+12\%$ each), barely affected by the boundary term ($+2\%$), essentially unchanged when smoothness is removed ($-1\%$), and improved when all constraints are removed ($-12\%$)---a non-additive interaction consistent with the constraints jointly over-regularizing these architectures. The axis-symmetry term $\mathcal{L}_{\text{bdy}}$ is the least important for all four architectures ($-9\%$ to $+5\%$), consistent with the data and the other penalties already enforcing $dT/d\rho|_{\rho=0}\approx 0$.
 
 \begin{table}[htbp]
 \centering\footnotesize
@@ -345,6 +287,157 @@ All constraints                    & $-11\%$ & $+19\%$ & $+32\%$ & $-12\%$ \\
 \includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint.png}
 \caption{Per-constraint ablation ($T_e$): MAE change relative to the physics-on model when one physics term is removed at a time, grouped by architecture. Bars below zero indicate improvement.}
 \label{fig:ablation_pc}
+\end{figure}
+
+\subsubsection{Pedestal Region Fitting}
+
+The pedestal region ($\rho = 0.85$--$1.0$) is the most challenging part of H-mode profile fitting due to the steep gradient. Figure~\ref{fig:pedestal} shows a focused zoom of the $T_e$ pedestal region for the same representative H-mode time points as Figure~\ref{fig:hmode}, with the same acceptance-band shading. The NN methods generally track the mtanh pedestal shape well, though some architectures (particularly CNN-1D) show systematic deviations in the extreme edge region $\rho > 0.95$, where diagnostic measurements become sparse and noisy.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig4_pedestal_zoom.png}
+\caption{Pedestal region zoom ($\rho = 0.85$--$1.0$) for $T_e$, showing all six methods on the same representative H-mode time points as Figure~\ref{fig:hmode}, with the same acceptance-band shading. The vertical dotted line at $\rho = 0.95$ marks the approximate separatrix position.}
+\label{fig:pedestal}
+\end{figure}
+
+\subsubsection{Effect Analysis}
+
+Beyond accuracy, the $T_e$ effect analysis covers the H/L comparison (Section 3.5.2), the pedestal zoom (Section 3.2.2), and the core peakedness (Section 3.5.3); in the acceptance band (Table~\ref{tab:band}), CNN-1D and Transformer lead (67.4\%/66.9\%). Combining the accuracy comparison, the ablation results, and the effect analyses above, we select CNN-1D as the $T_e$ fitting model: it achieves the lowest MAE (0.337 keV) and the highest acceptance-band fraction (67.4\%) across all 33 time points, while keeping high peakedness fidelity ($r=0.88$).
+
+\subsection{Electron Density $n_e$ Analysis}
+
+\subsubsection{Ablation Experiments}
+
+As for $T_e$, we ran the two-level physics-constraint ablation for $n_e$: the four architectures were first retrained in the ``physics-off'' configuration defined in Section 3.2.1 (Table~\ref{tab:ablation_ne}), and then retrained with one constraint switched off at a time (below). In sharp contrast with $T_e$, removing all physics constraints substantially lowers the $n_e$ MAE of three of the four architectures (LSTM $-30.2\%$, CNN-1D $-26.0\%$, Transformer $-41.0\%$): the physics penalties over-regularize most architectures on $n_e$. The per-constraint localization (Table~\ref{tab:ablation_pc_ne}, Figure~\ref{fig:ablation_pc_ne}) reveals architecture-specific dependencies: ProfileNet and LSTM depend critically on the axis-symmetry boundary term ($+100\%$ and $+97\%$ when removed), consistent with the flat core of $n_e$ profiles, whose core shape is largely set by the boundary condition; CNN-1D depends mainly on the log term ($+52\%$)---its convolutional decoder needs the relative-error constraint in the low-value edge region; Transformer improves when either the log ($-35\%$) or the smoothness ($-24\%$) term is removed, indicating over-regularization of its $n_e$ output. Compared with the three behaviors for $T_e$ (Section 3.2.1), the $n_e$ dependency pattern is completely reshaped, showing that the architecture--loss matching is diagnostic-specific.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$n_e$ ablation results: MAE with and without physics constraints. $\Delta =$ (mean Physics-off MAE $-$ mean Physics-on MAE) / mean Physics-on MAE, averaged over the 29 test time points. Positive $\Delta$ indicates degradation when constraints are removed.}
+\label{tab:ablation_ne}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.056 & 0.060 & \textbf{$+7.8\%$} (degraded) \\
+LSTM (DeepONet)         & 0.058 & 0.041 & \textbf{$-30.2\%$} (improved) \\
+CNN-1D (no DeepONet)    & 0.063 & 0.047 & \textbf{$-26.0\%$} (improved) \\
+Transformer (DeepONet)  & 0.077 & 0.046 & \textbf{$-41.0\%$} (improved) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$n_e$ per-constraint ablation: change in mean MAE when a single physics term is removed, relative to the physics-on model (first row: physics-on MAE in $10^{19}$ m$^{-3}$). Same 29 test time points as Table~\ref{tab:ablation_ne}.}
+\label{tab:ablation_pc_ne}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Term removed} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\midrule
+Physics-on MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
+\midrule
+Only $\mathcal{L}_{\text{mono}}$   & \textbf{$+61\%$} & $-16\%$ & $-10\%$ & $+57\%$ \\
+Only $\mathcal{L}_{\text{bdy}}$    & \textbf{$+100\%$} & \textbf{$+97\%$} & $-8\%$ & $+12\%$ \\
+Only $\mathcal{L}_{\text{smooth}}$ & $+19\%$ & $+20\%$ & $-14\%$ & $-24\%$ \\
+Only $\mathcal{L}_{\log}$          & $+28\%$ & $+8\%$ & \textbf{$+52\%$} & \textbf{$-35\%$} \\
+All constraints                    & $+8\%$ & $-30\%$ & $-26\%$ & $-41\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint_ne.png}
+\caption{$n_e$ per-constraint ablation: MAE change relative to the physics-on model when one physics term is removed at a time, grouped by architecture. Bars below zero indicate improvement.}
+\label{fig:ablation_pc_ne}
+\end{figure}
+
+\subsubsection{Effect Analysis}
+
+The $n_e$ accuracy ranking (Table~\ref{tab:metrics}) is ProfileNet $\approx$ LSTM $>$ CNN-1D $\approx$ Transformer $\approx$ CNN-DeepONet. Peakedness correlations are highest for $n_e$ (0.91--0.97, Figure~\ref{fig:peakedness}). In the acceptance band (Table~\ref{tab:band}), CNN-1D leads (56.5\%) and Transformer is lowest (33.6\%). In the GPR comparison (Table~\ref{tab:gpr}), $n_e$ is the diagnostic where the NN gap is smallest (GPR beats mtanh by 14\%). In summary, we select ProfileNet as the $n_e$ fitting model: it achieves the lowest MAE (0.056 $\times 10^{19}$ m$^{-3}$) and high peakedness fidelity ($r=0.91$), and its permutation-invariant set pooling best matches the irregular Refl sampling grid (Section 4.2).
+
+\subsection{Ion Temperature $T_i$ Analysis}
+
+\subsubsection{Ablation Experiments}
+
+The $T_i$ physics-constraint ablation (Table~\ref{tab:ablation_ti}) shows that removing all constraints improves CNN-1D substantially ($-52.2\%$), improves ProfileNet and LSTM by about 12--14\%, and degrades Transformer ($+27.5\%$). We emphasize that the $T_i$ training set is small ($\sim$148 H-mode samples) and the per-architecture MAE standard deviations in Table~\ref{tab:metrics} exceed half of the means, so a substantial part of these percentage differences lies within sampling noise; we therefore do not report a per-constraint localization for $T_i$ and give only the on/off comparison. The analytical backbone of the $T_i$ part is the decoder structure and the dual-encoder design (Section 3.4.2), not fine-tuning of loss terms.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$T_i$ ablation results: MAE with and without physics constraints. $\Delta =$ (mean Physics-off MAE $-$ mean Physics-on MAE) / mean Physics-on MAE, averaged over the 27 test time points. Given the limited training set ($\sim$148 samples), the $\Delta$ values carry substantial sampling noise and serve as trend indicators only.}
+\label{tab:ablation_ti}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.092 & 0.078 & \textbf{$-14.4\%$} (improved) \\
+LSTM (DeepONet)         & 0.080 & 0.070 & \textbf{$-12.2\%$} (improved) \\
+CNN-1D (no DeepONet)    & 0.148 & 0.071 & \textbf{$-52.2\%$} (improved) \\
+Transformer (DeepONet)  & 0.082 & 0.104 & \textbf{$+27.5\%$} (degraded) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{CNN-DeepONet Trunk Control and the Dual Encoder}
+
+The key $T_i$ finding comes from the CNN-DeepONet control (Conclusion 3 of Section 3.1). The trunk helps exactly the sparse-sampling regime of the 5--15 irregular TXCS channels; combined with the dual-encoder design (TXCS scatter + $T_e$ pedestal, Section 2.3), the sparse-diagnostic profile is constrained by both structural smoothness and pedestal information, which explains why the DeepONet variants outperform the trunk-less CNN-1D on $T_i$.
+
+\subsubsection{Effect Analysis}
+
+The $T_i$ accuracy ranking is LSTM $\approx$ CNN-DeepONet $>$ ProfileNet $\approx$ Transformer $\gg$ CNN-1D (Table~\ref{tab:metrics}). In the acceptance band (Table~\ref{tab:band}), LSTM and CNN-DeepONet tie at the top (78.3\%) and CNN-1D is lowest (46.7\%). Peakedness correlations for $T_i$ are intermediate (0.52--0.73). In the GPR comparison, $T_i$ is where GPR's advantage is largest (31\% below mtanh). In summary, we select LSTM as the $T_i$ fitting model: it achieves the lowest MAE (0.070 keV; 0.046 keV in L-mode) and the highest acceptance-band fraction (78.3\%, tied).
+
+\subsection{Cross-Diagnostic Comparisons}
+
+The following three comparisons span all three diagnostics: the GPR benchmark establishes the accuracy reference frame for the NN methods, the H/L comparison tests cross-regime robustness, and the peakedness analysis tests profile-shape fidelity; the per-diagnostic sections above reference them as needed.
+
+\subsubsection{Comparison with Gaussian Process Regression}
+
+Gaussian process regression (GPR) is the established ML alternative for profile fitting, and a natural question is how the DeepONet compares. We fit a per-profile GPR (RBF kernel with white noise, hyperparameters optimized per profile by marginal likelihood) directly to the raw diagnostic scatter of each test point, and compare the fit-to-scatter MAE with the mtanh fit and with the stored ProfileNet profile (Table~\ref{tab:gpr}). ProfileNet is used as the NN representative because it shares the same trunk structure with the other DeepONet variants and is the most representative; the table lists only the GPR fit time because all five NN architectures share the same 14--19 ms inference latency (Section 3.6). This comparison is deliberately asymmetric: GPR is a non-parametric model evaluated in-sample on the very points it fits, whereas the NN is trained offline to reproduce the mtanh reference and never sees the test scatter; the fit-to-scatter objective is therefore GPR's home ground.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Fit-to-scatter MAE (mean $\pm$ std, interpolated to the raw diagnostic channel positions): per-profile RBF Gaussian process regression vs. the mtanh fit and the stored ProfileNet profile. GPR hyperparameters are optimized per profile; fit times are per profile on CPU.}
+\label{tab:gpr}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Diagnostic} & \textbf{GPR} & \textbf{mtanh} & \textbf{ProfileNet} & \textbf{GPR fit time} \\
+\midrule
+$T_e$ (keV)       & 0.562$\pm$0.542 & 0.698$\pm$0.383 & 0.893$\pm$0.445 & $\sim$260 ms \\
+$n_e$ (10$^{19}$) & 0.286$\pm$0.101 & 0.333$\pm$0.114 & 0.437$\pm$0.088 & $\sim$240 ms \\
+$T_i$ (keV)    & 0.099$\pm$0.043 & 0.143$\pm$0.078 & 0.160$\pm$0.077 & $\sim$340 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+GPR achieves the lowest fit-to-scatter MAE on all three diagnostics: 20\% better than mtanh for $T_e$ ($p=0.009$), 14\% better for $n_e$ ($p<0.001$), and 31\% better for $T_i$ ($p<0.001$). The DeepONet's fit-to-scatter error is the largest because that is not its training objective---it reproduces the mtanh reference---and because the raw scatter contains invalid high-value channels (e.g., 15 keV sentinel readings) that the mtanh pipeline and the NN mask or reject but that dominate this metric. The trade-off is clear: GPR costs 240--340 ms per profile ($\sim$15$\times$ the NN's 14--19 ms) with $O(N^3)$ scaling, requires per-profile hyperparameter optimization, and transfers nothing across discharges; the DeepONet provides uniform 14--19 ms inference, learns a dataset-level prior over 161 discharges, and generalizes without re-optimization. For bulk EAST processing---thousands of time points per campaign---the NN's latency and determinism dominate the comparison; for single high-value profiles where per-shot accuracy against the raw channels matters and a specialist can inspect the fit, GPR remains the better tool.
+
+\subsubsection{H-mode vs. L-mode: Cross-Regime Robustness}
+
+Figure~\ref{fig:hl} compares H-mode and L-mode MAE for each diagnostic-method combination. The neural networks demonstrate consistent performance across plasma regimes. The L-mode group includes the low-$T_e$ discharge 156900 (core $T_e$ down to 0.2 keV), which extends the comparison to colder L-mode conditions, and the H-mode group gains the 2025 discharge 158100 (six points at $H_{98} = 0.73$--$0.78$, near the H/L threshold), whose mild pedestals are fitted more accurately than the strong-pedestal cases of 156400. Figure~\ref{fig:lmode} shows the corresponding L-mode profile overlay: the models track the smoother L-mode profiles closely, consistent with the lower L-mode MAE in Table~\ref{tab:metrics}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{paper_results/figures/fig7_hl_comparison.png}
+\caption{H-mode vs. L-mode MAE comparison for each diagnostic and architecture. H-mode profiles (solid bars) correspond to $H_{98} \geq 0.7$; L-mode (hatched bars) to $0 < H_{98} < 0.7$.}
+\label{fig:hl}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig3_lmode_overlay.png}
+\caption{Typical L-mode profile fitting results: six methods compared on three representative L-mode time points across $T_e$, $n_e$, and $T_i$ diagnostics, with the same acceptance-band shading as Figure~\ref{fig:hmode}.}
+\label{fig:lmode}
+\end{figure}
+
+\subsubsection{Core Peakedness}
+
+The core-to-edge peaking factor (peakedness $= y_{\text{core}} / y_{\text{edge}}$) is a key parameter for transport model validation. Figure~\ref{fig:peakedness} shows a scatter plot of NN-predicted peakedness versus mtanh reference peakedness across all test time points. The Pearson correlation coefficients vary by diagnostic and architecture (0.37--0.97): $n_e$ combinations are consistently high (0.91--0.97), $T_i$ intermediate (0.52--0.73), and $T_e$ most variable---CNN-1D (0.88) and Transformer (0.92) are high, while LSTM (0.37) and ProfileNet (0.42) are low, showing that peakedness fidelity is not fully determined by MAE. Overall, most combinations faithfully reproduce the relative core-to-edge peaking structure.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig5_peakedness_scatter.png}
+\caption{Core peakedness ($y_{\text{core}} / y_{\text{edge}}$): NN predictions vs. mtanh reference. Each point represents one time point, colored by shot. The diagonal dashed line indicates perfect agreement; Pearson $r$ values are annotated.}
+\label{fig:peakedness}
 \end{figure}
 
 \subsection{Engineering Value: Speed, Automation, and Acceptance}\label{sec:acceptance}
@@ -390,7 +483,7 @@ Table~\ref{tab:metrics} shows that no single architecture is optimal across all 
 \label{fig:trunk}
 \end{figure}
 
-In practice we recommend a diagnostic-matched ensemble (CNN-based $T_e$ + ProfileNet-based $n_e$ + LSTM-based $T_i$, combined inference $<$50 ms); this reaches the best accuracy per diagnostic without asking for one universal architecture.
+In practice we recommend a diagnostic-matched ensemble---CNN-1D for $T_e$, ProfileNet for $n_e$, LSTM for $T_i$ (combined inference $<$50 ms)---which reaches the best accuracy per diagnostic without asking for one universal architecture.
 
 \subsection{Limitations and Outlook}
 
@@ -403,16 +496,16 @@ Neural operators are an active direction in fusion plasma modeling. Fourier Neur
 % ===========================================================================
 \section{Conclusion}
 
-We have presented a DeepONet-based neural network framework for Thomson Scattering profile fitting on EAST, replacing the traditional seven-step mtanh pipeline with a single 14 ms forward pass. Five architectures were systematically compared on 89 unique test profiles (33 time points across 7 unseen 2024--2025 shots, 445 NN profile predictions) spanning L-mode to strong H-mode conditions, plus 9 time points of unknown mode: four encoder variants sharing a common CoordDecoder, plus a pure CNN-1D control without the branch-trunk structure.
+We have presented a DeepONet-based neural network framework for key plasma parameter profile fitting on EAST, replacing the traditional seven-step mtanh pipeline with a single 14 ms forward pass. Five architectures were systematically compared on 89 unique test profiles (33 time points across 7 unseen 2024--2025 shots, 445 NN profile predictions) spanning L-mode to strong H-mode conditions, plus 9 time points of unknown mode: four encoder variants sharing a common CoordDecoder, plus a pure CNN-1D control without the branch-trunk structure.
 
 Key findings include:
 
 \begin{enumerate}
     \item \textbf{Fitting accuracy} (summarized by diagnostic): for $T_e$ the NN methods achieve MAE of 0.34--0.49 keV relative to mtanh, with CNN-1D, LSTM, and Transformer tied as best (Transformer also significantly beats CNN-DeepONet); for $n_e$, 0.06--0.08 $\times 10^{19}$ m$^{-3}$, with ProfileNet and LSTM best, and Transformer tied with CNN-DeepONet but significantly worse than the former two; for $T_i$, 0.07--0.15 keV, with LSTM and CNN-DeepONet best and CNN-1D significantly worse. Core-peakedness correlations vary by diagnostic and architecture (0.37--0.97, highest for $n_e$).
 
-    \item \textbf{Architecture matters more than loss design}: Ablation experiments show the branch-trunk dot product acts as a regularizer for static encoders: removing the physics constraints improves ProfileNet ($-$10.9\%) and Transformer ($-$16.7\%) but degrades CNN-1D (+32.5\%) and LSTM (+18.8\%). For scientific ML, that is a practical lesson about matching architecture and loss to the encoder family.
+    \item \textbf{Architecture matters more than loss design}: Ablation experiments show the branch-trunk dot product acts as a regularizer for static encoders: removing the physics constraints improves ProfileNet ($-$10.9\%) and Transformer ($-$12.1\%) but degrades CNN-1D (+32.5\%) and LSTM (+18.8\%). For scientific ML, that is a practical lesson about matching architecture and loss to the encoder family.
 
-    \item \textbf{Diagnostic-architecture matching}: No single encoder is optimal for all diagnostics. The recommended deployment ensemble (CNN-based $T_e$ + ProfileNet-based $n_e$ + LSTM-based $T_i$) reflects intrinsic differences in diagnostic spatial sampling patterns. A controlled CNN-DeepONet variant confirms that the trunk decoder's regularization is diagnostic-specific: it improves sparse TXCS $T_i$ by 50\% while offering no benefit for dense TS/Refl diagnostics.
+    \item \textbf{Diagnostic-architecture matching and final selection}: No single encoder is optimal for all diagnostics; after the accuracy comparison, the ablation experiments, and the acceptance-band analysis, we select CNN-1D as the $T_e$ fitting model (MAE 0.337 keV, 67.4\% in-band), ProfileNet for $n_e$ (MAE 0.056 $\times 10^{19}$ m$^{-3}$), and LSTM for $T_i$ (MAE 0.070 keV), with a combined inference latency below 50 ms, deployable as one uniform pipeline in the EAST data-processing chain. This choice reflects the intrinsic differences in how the diagnostics sample space (Section 4.2). A controlled CNN-DeepONet variant confirms that the trunk decoder's regularization is diagnostic-specific: it improves sparse TXCS $T_i$ by 50\% while offering no benefit for dense TS/Refl diagnostics.
 
     \item \textbf{Engineering value}: the NN pipeline removes manual inspection and per-case optimizer failures, runs at uniform deterministic 14--19 ms latency, degrades gracefully under missing or invalid channels, and pairs with a data-driven acceptance-band criterion (Table~\ref{tab:band}) that flags unacceptable fits automatically---a practical basis for bulk-processing thousands of discharges per campaign without human intervention.
 
@@ -463,7 +556,7 @@ The authors thank the EAST team for diagnostic data access and operational suppo
 % ===========================================================================
 \section*{CRediT authorship contribution statement}
 
-\textbf{C.Y. Hu}: Methodology, Software, Formal analysis, Writing -- original draft. \textbf{Q. Zang}: Supervision, Resources, Writing -- review \& editing.
+\textbf{C.Y. Hu}: Methodology, Software, Formal analysis, Writing -- original draft. \textbf{Q. Zang}: Supervision, Resources, Writing -- review \& editing. \textbf{J.H. Hu}: Formal analysis, Writing -- review \& editing.
 
 \section*{Declaration of competing interest}
 
@@ -533,7 +626,7 @@ A. Vaswani, N. Shazeer, N. Parmar, et al., Attention is all you need, in: Adv. N
 V. Gopakumar, S. Pamela, L. Zanisi, Z. Li, et al., Plasma surrogate modelling using Fourier neural operators, \textit{Nucl. Fusion} \textbf{64} (2024) 056025.
 
 \bibitem{deeponet_equilibrium}
-Y.H. Luo, Y.F. Zhang, B.B. Wang, et al., A physics-informed neural network for real-time, data-efficient plasma equilibrium reconstruction in SUNIST-2, in: Proc. 30th IAEA Fusion Energy Conference, contribution 36296, 2025 (non peer-reviewed conference contribution).
+Y.H. Luo, Y.F. Zhang, B.B. Wang, et al., A physics-informed neural network for real-time, data-efficient plasma equilibrium reconstruction in SUNIST-2, in: Proc. 30th IAEA Fusion Energy Conference, 2025.
 
 \bibitem{pinn_tokamak}
 R. Rossi, M. Gelfusa, A. Murari, et al., On the potential of physics-informed neural networks to solve inverse problems in tokamaks, \textit{Nucl. Fusion} \textbf{63} (2023) 126059.
