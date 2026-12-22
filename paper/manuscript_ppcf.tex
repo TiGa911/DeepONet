@@ -1,0 +1,729 @@
+% ===========================================================================
+% DeepONet-based neural networks for plasma profile fitting and
+% confinement-mode identification on the EAST tokamak
+% Target: Plasma Physics and Controlled Fusion (PPCF, IOP) — 2026-12-15
+% 版本策略：以 JINST 版全文为基底（剖面拟合/批处理主题不变），新增
+% 模式辨识物理内容（§2.5 多任务分类方法、§3.7 模式辨识结果、§4.4 讨论）。
+% 格式：IOP 2025 官方 iopjournal.cls（iopart.cls 换代，publishingsupport.iopscience.iop.org
+% 分发，非 CTAN；类文件置于同目录）。
+% ===========================================================================
+
+\documentclass{iopjournal}
+
+\usepackage{amsmath,amssymb,booktabs,multirow,enumitem}
+\sloppy
+
+% === 原始版本（保留参考）：JINST 版式 ===
+% \documentclass[a4paper,11pt]{article}
+% \pdfoutput=1
+% \usepackage{jinstpub}
+% \usepackage{lineno}
+% \linenumbers
+% \usepackage{booktabs}
+% \usepackage{multirow}
+% \usepackage{enumitem}
+
+\begin{document}
+
+% === iopjournal.cls 标题块：全部命令须在 \begin{document} 之后（官方模板体例）===
+\articletype{Paper}
+
+\title{DeepONet-based neural networks for plasma profile fitting and confinement-mode identification on the EAST tokamak}
+
+\author{C.Y. Hu$^{1,2,3}$, Q. Zang$^{3,*}$ and J.H. Hu$^{3}$}
+
+\affil{$^1$Anhui University of Science and Technology, Huainan 232001, China}
+
+\affil{$^2$Institute of Energy, Hefei Comprehensive National Science Center (Anhui Energy Laboratory), Hefei 230031, China}
+
+\affil{$^3$Institute of Plasma Physics, Chinese Academy of Sciences, Hefei 230031, China}
+
+\affil{$^*$Author to whom any correspondence should be addressed.}
+
+\email{zangq@ipp.ac.cn}
+
+\keywords{tokamak, plasma profile fitting, DeepONet, confinement mode, machine learning, EAST}
+
+% === 原始版本（保留参考）：jinstpub 标题块 ===
+% \title{\boldmath ...}
+% \author[a,b,c]{C.Y. Hu} \author[c]{Q. Zang,\note{Corresponding author.}} \author[c]{and J.H. Hu}
+% \affiliation[a]{...} \affiliation[b]{...} \affiliation[c]{...}
+% \emailAdd{zangq@ipp.ac.cn}
+% \maketitle \flushbottom
+% \noindent\textbf{PACS:} 52.55.Fa, 52.70.Kz, 07.05.Mh
+
+\begin{abstract}
+Tokamak transport and equilibrium analyses rely on radial profiles of electron temperature $T_e$, electron density $n_e$ and ion temperature $T_i$. On long-pulse devices such as EAST, which accumulate thousands of discharges per campaign, fitting these profiles by hand is a bottleneck, and automated batch processing is a practical necessity. The profiles must resolve both the slowly varying core and the steep edge pedestal that develops in high-confinement (H-mode) plasmas and largely disappears in L-mode. The reference fitter combines a core spline with a modified hyperbolic tangent (mtanh) pedestal; its inputs are $T_e$ from Thomson scattering, $n_e$, and $T_i$ from tangential imaging X-ray crystal spectroscopy. Because the pedestal and the sparse, irregular sampling make direct fitting difficult, we trained four Deep Operator Network (DeepONet) variants and a one-dimensional convolutional network (CNN-1D) to reproduce the mtanh reference. The test set comprised 89 profiles at 33 time points in seven withheld EAST discharges spanning L-mode and H-mode conditions (classified by the confinement factor $H_{98}$) with core $T_e$ from 0.2 to 7.2 keV. Against the mtanh reference, mean absolute errors ranged from 0.34 to 0.49 keV for $T_e$, $(0.056$ to $0.077) \times 10^{19}$ m$^{-3}$ for $n_e$ and 0.070 to 0.145 keV for $T_i$. CNN-DeepONet with the coordinate decoder reached 0.072 keV for $T_i$, half the CNN-1D error, while CNN-1D was best for $T_e$ and $n_e$. Ablations of the four auxiliary physics-based loss terms affected architectures and diagnostics differently. On the basis of full-loss accuracy, we selected CNN-1D for $T_e$, ProfileNet for $n_e$ and a bidirectional long short-term memory network for $T_i$. Their combined single-core inference time was below 50 ms, making batch processing practical.
+
+Because the profile shape itself reflects the confinement state, the same networks can additionally identify the mode: a lightweight classification head is attached to the shared latent vector of each trained network and fine-tuned multi-task against $H_{98}$-derived labels. On the same withheld test set, the five-architecture ensemble identifies the confinement mode of the 24 labeled time points with an area under the ROC curve (AUC) of 0.893 (accuracy 0.875, balanced accuracy 0.850 at the 0.5 threshold), from checkpoints selected by a fixed validation-loss rule, and single $T_e$ heads reach AUC up to 0.92 (fine-tuned) and 0.95 (frozen-encoder probes). Frozen-encoder linear probes match the fine-tuned heads, showing that the mode signature already resides in the regression-trained latent space, while a hand-crafted pedestal-steepness scalar separates the same points only at chance level (AUC 0.55): the mode information is distributed across the full profile shape. An independent soft X-ray channel corroborates the $H_{98}$ labeling within discharges (median AUC 0.955 across eight mixed-mode discharges). The same forward pass that fits a profile can therefore tag its confinement mode, at no additional diagnostic cost.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Radial profiles of electron temperature $T_e$, electron density $n_e$ and ion temperature $T_i$ support transport analysis and equilibrium reconstruction on EAST~\cite{r1}. Thomson scattering (TS) measures $T_e$ and $n_e$~\cite{r2,r3}, with up to 39 radial samples in the inputs used here. In this work TS supplies $T_e$, the tangential imaging X-ray crystal spectrometer (TXCS) supplies $T_i$~\cite{r5}, and $n_e$ is provided by microwave reflectometry at inference~\cite{r4}. Transport analysis codes such as ONETWO and TRANSP use such profiles on a radial grid~\cite{r6,r7}, so the discrete measurements must first be assembled into profiles by a fitting method.
+
+The reference fitter used in this study combines a spline in the core with a modified hyperbolic tangent (mtanh) function in the pedestal region. The mtanh form has been used to characterize pedestals in high-confinement (H-mode) discharges, including on EAST~\cite{r8,r9}. In the EAST implementation considered here, the spline describes the core and the mtanh fit describes the edge, with a smooth transition zone around the prescribed boundary $\rho = 0.85$. The physical rationale behind this form is clear: the spline flexibly follows the slowly varying core while the tanh shape captures the steep pedestal. Together with expert inspection of the resulting fits, this has established the mtanh fitter as the standard reference on EAST, which is why we adopt its fitted profiles as the benchmark and training targets of this study. The workflow uses diagnostic-specific cleaning thresholds, spline knots and initial pedestal parameters. A separate nonlinear fit is performed for each profile, and profiles with anomalous fits require expert review. A related EAST workflow has integrated segmented profile fitting with automated transport analysis~\cite{r10}. This per-profile fitting and inspection nevertheless remains a bottleneck when thousands of discharges must be processed each campaign.
+
+Beyond fitting, the same structural distinction suggests a further capability. The reference fitter is built around the H-mode pedestal: a core spline joined to a pedestal mtanh function through a smooth transition zone. If the mtanh structure is required to describe H-mode profiles but not L-mode ones, then the profile shape, and therefore the latent representation of any network trained to reproduce it, should carry enough information to discriminate the two modes, without any fast-diagnostic input. Section~\ref{sec:mode} tests this premise by attaching a classification head to the shared latent vector of each trained network.
+
+Machine-learning methods offer a way around this bottleneck. Gaussian process regression (GPR) has been used for profile fitting and uncertainty estimates in magnetic fusion~\cite{r11,r12}. Other work has used Bayesian integrated analysis for EAST density tomography, multimodal temporal super-resolution for DIII-D Thomson scattering and convolutional networks to reconstruct EAST density profiles from line-integrated measurements~\cite{r13,r14,r15}. Convolutional networks have also been used on EAST to infer density profiles directly from raw microwave signals~\cite{r16}. These works target individual input measurements or reconstruction objectives; none addresses reproducing a validated reference fitter across the full diagnostic set. Confinement-state identification is itself an active machine-learning topic. A multi-task network classifies L-mode, ELM-free H-mode and ELMy H-mode states from fast diagnostic signals~\cite{r42}, and a heterogeneous-feature multi-task framework trained on 9833 EAST discharges combines fast diagnostic channels with tens of engineering signals to simultaneously predict disruptions, detect ELMs and MARFEs, and identify the confinement mode~\cite{r43}. These works consume fast diagnostics as model inputs; the classification capability added here uses only the profile samples that the fitting pipeline already possesses, and its validation relies on the $H_{98}(t)$ evolution and a pedestal-steepness metric.
+
+Here we evaluate a supervised surrogate for the EAST reference fitter. A Deep Operator Network (DeepONet) uses a branch network to encode a sampled input and a trunk network to evaluate coordinate-dependent basis functions~\cite{r17}. Physics-informed extensions of this architecture have incorporated governing equations into training~\cite{r18,r19}. Instead of governing equations, the present task trains against the reference fitter's profiles as targets and encodes physical prior knowledge through auxiliary loss terms that act on the profile shape and on small profile values. We compare four models with a common coordinate decoder and one convolutional control on held-out EAST discharges. The two CNN variants share an encoder family and differ only in the decoder (coordinate versus convolutional), so that the decoder's contribution can be isolated. The engineering motivation, as noted above, is batch preprocessing: an automated, deterministic profile generator with millisecond-level latency would remove the per-discharge fitting and inspection bottleneck for downstream transport and equilibrium codes. The comparison covers agreement with the reference profiles and with the raw measurements, sensitivity to loss-term removal, and CPU inference time; one model per diagnostic is then selected for batch use. In addition, Section~\ref{sec:mode} attaches a lightweight mode head to each trained network and evaluates whether the same models can identify the confinement mode of the discharge they are fitting.
+
+\section{Method}
+
+\subsection{Training data}
+\label{sec:data}
+
+Each training sample pairs scattered measurements with a reference profile. The inputs consist of $N$ measurements $(\rho_i, y_i)$, where $\rho$ is the square root of the normalized poloidal flux, mapped from the EFIT magnetic equilibrium at the $(R, Z)$ position of each measurement channel, and $y_i$ is the measured quantity in units of eV for $T_e$, $10^{19}$ m$^{-3}$ for $n_e$ and keV for $T_i$. The diagnostics provide approximately 5--39 radial samples, depending on the diagnostic and time point. The reference fitter produced a 201-point target on a uniform grid over $0 \leq \rho \leq 1$, and each network estimates the same grid. The development data were drawn from 161 EAST discharges in the 2015--2024 campaigns. The model inputs retained the measured samples before IQR screening, with invalid readings masked using diagnostic-specific rules. The $n_e$ training samples were taken from TS density channels where available, with reflectometry used as a fallback. CNN-1D used a separate validity mask after input gridding. The development data followed a 70/15/15 split. The seven discharges listed in Table~\ref{tab:testset} were withheld from training and validation.
+
+We grouped test times using the energy-confinement enhancement factor $H_{98}$, the ratio of the thermal energy confinement time to the IPB98(y,2) scaling prediction~\cite{r20}. Values were retrieved from the \texttt{\textbackslash H98\_MHD} signal in the EAST \texttt{energy\_east} MDSplus tree~\cite{r21}. For this analysis, $H_{98} \geq 0.7$ was assigned to the H-mode group and $0 < H_{98} < 0.7$ to the low-confinement (L-mode) group. Missing readings recorded as zero were assigned to an unknown-mode group, with the exception documented in Table~\ref{tab:testset}. A related EAST workflow uses the same threshold~\cite{r10}. Here the threshold defines the evaluation groups.
+
+The held-out set comprises five 2024 discharges and two 2025 discharges. Shot 156200 was excluded because its EFIT magnetic equilibrium~\cite{r22} was available only to 10.6 s, whereas TS measurements spanned 32--101 s. Two times in shot 156900 (7.5--8.5 s) were excluded because of anomalous reference profiles during ramp-down. Three times in shot 158500 (4.0--7.0 s) were excluded because the reference fit extrapolated to 10.3 keV, a 15 keV sentinel value produced a negative fitted core, or the TXCS radial mapping collapsed. The resulting counts and coverage are given in Table~\ref{tab:testset}.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Held-out test set. The $T_e$ range is the range of reference core temperatures across the listed time points. Check marks indicate availability and numbers in the total row count the profiles used for each quantity.}
+\label{tab:testset}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{cccccccc}
+\toprule
+\textbf{Shot} & \textbf{Time points} & \textbf{$T_e$ range (keV)} & \textbf{Mode (H/L/unk)} & \textbf{$H_{98}$ range} & \textbf{$T_e$} & \textbf{$n_e$} & \textbf{$T_i$} \\
+\midrule
+156005 & 2 & 2.3--2.4 & 1H / 1L & 0.69--0.96 & \checkmark & \checkmark & \checkmark \\
+156010 & 6 & 0.2--2.0 & 6 unknown & 0.0$^*$ & \checkmark & \checkmark & \checkmark \\
+156100 & 6 & 1.2--3.3 & 1H / 5L & 0.56--1.10 & \checkmark & \checkmark & \checkmark \\
+156400 & 6 & 3.8--7.2 & 6H & 0.85--1.15 & \checkmark & \checkmark & \checkmark \\
+156900 & 4 & 0.2--1.1 & 4L & 0.70$^{\dagger}$ & \checkmark & \checkmark & -- \\
+158100 & 6 & 2.2--2.5 & 6H & 0.73--0.78$^{\ddagger}$ & \checkmark & \checkmark$^{\S}$ & \checkmark$^{\S}$ \\
+158500 & 3 & 4.0--5.1 & 3 unknown & 0.0$^{\ddagger}$ & \checkmark & \checkmark$^{\S}$ & \checkmark$^{\S}$ \\
+\midrule
+Total & 33 & 0.2--7.2 & 14H / 10L / 9unk & --- & 33 & 29 & 27 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{4pt}
+\footnotesize{$^*$ The $H_{98}$ value for shot 156010 is unavailable in MDSplus and recorded as 0.0. $^{\dagger}$ For shot 156900, the final available $H_{98}$ value (0.698 at 2.53 s) was carried forward for classification. It rounds to 0.70 in the table. $T_i$ data are unavailable. $^{\ddagger}$ For the 2025 shots, 158100 has $H_{98}$ readings of 0.73--0.78. Shot 158500 lacks the \texttt{energy\_east} tree and its confinement group is unknown. $^{\S}$ $n_e$ and $T_i$ coverage is incomplete in the marked discharges.}
+\end{table}
+
+\subsection{Model architecture}
+
+Figure~\ref{fig:arch} shows the five architectures. Four variants use the same coordinate-decoder design, referred to here as CoordDecoder, and differ in their branch encoders. The decoder is a multilayer perceptron (MLP) with widths $1 \to 128 \to 128$ and a sigmoid-weighted linear unit (SiLU) activation~\cite{r23}. At each output coordinate $\rho$ it returns $\mathbf{b}(\rho)$, a vector of 128 basis functions. The branch returns a latent vector $\mathbf{z}$ with 128 components. The output is
+\begin{equation}
+\hat{y}(\rho) = \operatorname{Softplus}\!\left(\mathbf{z} \cdot \mathbf{b}(\rho)\right) = \operatorname{Softplus}\!\left(\sum_{k=1}^{128} z_k\, b_k(\rho)\right)
+\label{eq:dot}
+\end{equation}
+Softplus, defined as $\ln(1 + \exp(x))$, maps the branch--trunk dot product to positive values~\cite{r24}. The dot product $\mathbf{z}\cdot\mathbf{b}(\rho)$ acts as a pre-activation that Softplus maps to a positive value, giving a smooth profile on the output grid. CNN-1D instead produces an output directly on the 201-point grid using a convolutional decoder.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig1_architecture.pdf}
+\caption{Architecture of the profile-fitting models. The four DeepONet branch encoders each produce a latent vector $\mathbf{z}$. CoordDecoder supplies $\mathbf{b}(\rho)$ for evaluation at each output coordinate. CNN-1D decodes on the fixed grid. All $T_i$ models also use $T_e$ measurements in the pedestal region. The training loss is given in equation~(\ref{eq:loss}). PCHIP is the interpolation stage in the post-processing workflow.}
+\label{fig:arch}
+\end{figure}
+
+\subsubsection{Encoder architectures}
+
+\textbf{ProfileNet (67\,000 parameters).} This study's PointNet-style set encoder~\cite{r25} applies a pointwise MLP to each valid measurement, aggregates the features by symmetric max pooling and projects them to $\mathbf{z}$. The aggregation makes the output invariant to the order of the input points.
+
+\textbf{LSTM (76\,000 parameters).} A single-layer bidirectional long short-term memory (LSTM) encoder with hidden size 64 processes measurements in increasing order of $\rho$~\cite{r26,r27}. The final forward and backward states are concatenated and projected to $\mathbf{z}$.
+
+\textbf{Transformer (136\,000 parameters).} The branch consists of a two-layer Transformer encoder with four self-attention heads, a hidden size of 64 and learnable positional encodings for the radially ordered measurements~\cite{r28}.
+
+\textbf{CNN-DeepONet (79\,000 parameters).} The one-dimensional convolutional neural network (CNN) encoder uses an initial convolution, three one-dimensional residual blocks and global max pooling. This variant combines the CNN encoder design with CoordDecoder. Residual connections follow the general ResNet design~\cite{r29}.
+
+\textbf{CNN-1D (66\,000 parameters).} Scattered inputs are linearly interpolated to the 201-point grid and provided as a value channel and a validity mask. The convolutional encoder--decoder uses four one-dimensional residual blocks in total and omits batch normalization. CNN-1D and CNN-DeepONet provide a comparison of convolutional model variants with different decoders.
+
+\subsubsection{Dual encoder for $T_i$}
+
+All five $T_i$ models use one encoder for the TXCS samples and a second for $T_e$ pedestal measurements at $\rho \geq 0.88$. An MLP with widths $256 \to 128 \to 128$ combines the two latent vectors. The additional input follows the reference fitter's use of $T_e$ pedestal information to help constrain the $T_i$ edge profile. A related strategy has been reported for segmented fits on EAST~\cite{r10}.
+
+\subsection{Physics-constrained loss function}
+
+The training objective combines a region-weighted mean squared error (MSE) with four auxiliary terms,
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\text{MSE}} + w_{\log}\mathcal{L}_{\log} + \lambda_1\mathcal{L}_{\text{mono}} + \lambda_2\mathcal{L}_{\text{bdy}} + \lambda_3\mathcal{L}_{\text{smooth}}
+\label{eq:loss}
+\end{equation}
+where $\mathcal{L}_{\text{MSE}}$ weights squared errors by 3 for $\rho < 0.85$ and by 25 for $\rho \geq 0.85$. The log-space MSE $\mathcal{L}_{\log}$ ($w_{\log} = 0.1$) increases the influence of errors at low profile values. $\mathcal{L}_{\text{mono}}$ ($\lambda_1 = 0.05$) penalizes the positive part of the radial gradient, $\max(0, d\hat{y}/d\rho)$. $\mathcal{L}_{\text{bdy}}$ ($\lambda_2 = 0.05$) penalizes the magnitude of the gradient for $\rho < 0.05$ to favour a flat profile near the magnetic axis. $\mathcal{L}_{\text{smooth}}$ ($\lambda_3 = 0.01$) penalizes the magnitude of the second radial derivative. These finite weights encourage the specified shape properties. The same weights were used across architectures and selected empirically on the validation data.
+
+\subsection{Training details}
+
+The models were trained with AdamW~\cite{r30}, an initial learning rate of $10^{-3}$, weight decay of $10^{-5}$ and a cosine annealing schedule~\cite{r31}. We used batches of 64, at most 500 epochs and early stopping with a patience of 100 epochs. Post-processing uses a piecewise cubic Hermite interpolating polynomial (PCHIP), a running minimum and a diagnostic-dependent lower bound (0.005~keV for $T_e$, $0.001 \times 10^{19}$~m$^{-3}$ for $n_e$ and 0.01~keV for $T_i$). PCHIP preserves monotonicity when its input values are monotone~\cite{r32}. All error metrics are computed on the post-processed curves. For $T_e$, the post-processing step changed the MAE relative to the measurements and to the mtanh reference by less than 0.001 keV.
+
+For the timing comparison in Section~\ref{sec:time}, inference was timed on one CPU core using 10 warm-up runs followed by 200 calls to the full inference function. The model-loading time was excluded, and the mtanh reference was timed end to end on the same CPU.
+
+\subsection{Multi-task confinement-mode classification}
+\label{sec:mode}
+
+The confinement factor $H_{98}$ used to group the test set (Section~\ref{sec:data}) can also label the development corpus. We batch-queried the \texttt{\textbackslash H98\_MHD} signal~\cite{r21} for all 3634 development samples ($T_e$ 1773, $n_e$ 995) and stored the result in an index file: $H_{98} \geq 0.7$ maps to H-mode (label 1), $0 < H_{98} < 0.7$ to L-mode (label 0), and missing or non-finite values to an unknown class (label $-1$). The labeled set is H-mode-dominated: $T_e$ has 1505 H / 205 L / 63 unknown samples and $n_e$ has 910 H / 50 L / 35 unknown. The binary cross-entropy is therefore weighted by the inverse class ratio (positive weight $n_L/n_H$, computed per training split: 0.16 for $T_e$, 0.05 for $n_e$), and we report balanced accuracy and AUC rather than raw accuracy alone.
+
+To each trained network we attach a mode head: a two-layer multilayer perceptron ($\mathrm{dim}(\mathbf{z}) \to 64 \to 1$) that maps the latent vector $\mathbf{z}$ of the branch encoder to an H-mode logit; for CNN-1D, which has no scalar $\mathbf{z}$, the pooled convolutional features are used. The head is deliberately not registered at model construction, so existing checkpoints load unchanged and the original forward pass is bit-identical to the published models. The training objective of equation~(\ref{eq:loss}) is extended to
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\mathrm{PC}} + \lambda_{\mathrm{cls}} \cdot \mathrm{BCEWithLogits}(f(\mathbf{z}), y_{\mathrm{mode}}),
+\label{eq:loss_mode}
+\end{equation}
+with $\lambda_{\mathrm{cls}} = 0.5$; the classification term is evaluated only on samples with a valid label, and unknown samples contribute to the regression terms only.
+
+Two training modes are compared. In \emph{fine-tuning}, all parameters are initialized from the published checkpoints and trained with AdamW at a learning rate of $10^{-4}$ with the same cosine schedule and early stopping on the combined validation loss. In the \emph{linear-probe} baseline, all parameters except the mode head are frozen, isolating how much mode information the published latent already contains before any classification training. Because the validation fold contains only two L-mode discharges per diagnostic, the checkpoint-selection rule is fixed a priori: all results in the main text use the snapshot with the lowest combined validation loss, so that neither the test set nor the validation AUC enters the selection. The validation-AUC-selected snapshots are reported in the appendix for completeness only.
+
+The evaluation uses the 24 labeled test points (14 H / 10 L). The ensemble probability $P(\mathrm{H})$ is the mean of the sigmoid probabilities of all ten heads (five architectures $\times$ two diagnostics). Two independent validations are performed. First, the per-shot $P(\mathrm{H})$ traces at the test time points are compared with the $H_{98}(t)$ evolution. Second, a negative-control interpretability test compares the ensemble probability with the pedestal steepness of the mtanh reference, defined as the maximum of $-\mathrm{d}T_e/\mathrm{d}\rho$ over $\rho \in [0.85, 0.97]$ normalized by the core $T_e$ median: if the classifier merely detected the edge gradient, this single scalar should separate the modes on its own.
+
+The discrimination workflow for batch runs is a single forward pass appended to the fitting call. The cleaned profile samples enter each of the ten heads, which return one H-mode probability each; their average is the reported $P(\mathrm{H})$. A profile with $P(\mathrm{H}) \geq 0.5$ is tagged H-mode and one with $P(\mathrm{H}) < 0.5$ is tagged L-mode. As a study-defined operational rule, profiles with $P(\mathrm{H})$ within $\pm 0.05$ of the threshold are flagged for review instead of being assigned, in line with the behaviour of the unlabeled test points (Section~\ref{sec:mode-results}). The workflow consumes no fast diagnostics and no $H_{98}$ at inference: after the fitting pipeline's existing screening has removed anomalous profiles, the mode tag is produced together with the fitted profile in the same batch run.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Overall fitting accuracy and statistical tests}
+\label{sec:overall}
+
+The test set includes 33 $T_e$, 29 $n_e$ and 27 $T_i$ profiles. Each of the five models produced a prediction for each available profile, yielding 445 predictions across the three diagnostics. For each prediction, the MAE is the average absolute difference from the corresponding mtanh profile on the output grid; $T_e$ errors are reported in keV. Table~\ref{tab:metrics} gives the mean and standard deviation of the per-profile MAEs, and Figure~\ref{fig:boxplot} shows their distributions. Table~\ref{tab:meanrel} reports mean relative errors by confinement group.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{MAE relative to the mtanh reference by diagnostic and confinement group. Values are means $\pm$ standard deviations across available time points. The H-mode, L-mode and unknown groups comprise 14, 10 and 9 time points, respectively, before diagnostic-specific coverage is considered. Bold type denotes the lowest displayed mean in each row.}
+\label{tab:metrics}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{c c | c c c c c}
+\toprule
+\textbf{Diag.} & \textbf{Mode} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{CNN-DeepONet} & \textbf{Transformer} \\
+\midrule
+\multirow{3}{*}{$T_e$ (keV)}
+    & All   & 0.493$\pm$0.261 & 0.362$\pm$0.211 & \textbf{0.337$\pm$0.261} & 0.391$\pm$0.291 & 0.358$\pm$0.286 \\
+    & H     & 0.519$\pm$0.249 & \textbf{0.423$\pm$0.184} & 0.492$\pm$0.299 & 0.562$\pm$0.328 & 0.507$\pm$0.284 \\
+    & L     & 0.298$\pm$0.206 & 0.224$\pm$0.125 & 0.205$\pm$0.080 & 0.199$\pm$0.063 & \textbf{0.162$\pm$0.083} \\
+\midrule
+\multirow{3}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
+    & All   & \textbf{0.056$\pm$0.017} & 0.058$\pm$0.018 & 0.063$\pm$0.023 & 0.075$\pm$0.020 & 0.077$\pm$0.017 \\
+    & H     & \textbf{0.056$\pm$0.012} & 0.058$\pm$0.020 & 0.060$\pm$0.028 & 0.071$\pm$0.018 & 0.075$\pm$0.014 \\
+    & L     & \textbf{0.058$\pm$0.022} & 0.063$\pm$0.017 & 0.068$\pm$0.021 & 0.071$\pm$0.019 & 0.078$\pm$0.021 \\
+\midrule
+\multirow{3}{*}{$T_i$ (keV)}
+    & All   & 0.084$\pm$0.050 & \textbf{0.070$\pm$0.038} & 0.145$\pm$0.045 & 0.072$\pm$0.042 & 0.081$\pm$0.051 \\
+    & H     & 0.090$\pm$0.048 & 0.074$\pm$0.030 & 0.126$\pm$0.048 & \textbf{0.066$\pm$0.021} & 0.079$\pm$0.047 \\
+    & L     & 0.073$\pm$0.066 & \textbf{0.046$\pm$0.028} & 0.153$\pm$0.034 & 0.054$\pm$0.018 & 0.052$\pm$0.025 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+CNN-1D had the lowest mean $T_e$ MAE (0.337 keV), followed by Transformer (0.358 keV) and LSTM (0.362 keV). Paired Wilcoxon signed-rank comparisons~\cite{r33} detected no pairwise differences among these three at the 0.05 level. ProfileNet had higher errors than each of these three ($p < 0.01$), and Transformer had lower errors than CNN-DeepONet ($p = 0.018$). For $n_e$, ProfileNet (0.056 $\times 10^{19}$ m$^{-3}$) and LSTM (0.058 $\times 10^{19}$ m$^{-3}$) were close ($p = 0.16$). Both had lower errors than CNN-DeepONet ($p < 0.01$) and Transformer ($p < 0.001$). For $T_i$, the four DeepONet variants had lower errors than CNN-1D ($p < 0.001$). The pairwise tests treat time points as observations, although several come from the same discharge. We treat these $p$ values as exploratory; no corrections were applied for within-discharge dependence or multiple comparisons.
+
+For $T_e$, all five models have higher absolute errors in the H-mode group (0.423--0.562 keV) than in the L-mode group (0.162--0.298 keV). Relative errors have a different distribution (Table~\ref{tab:meanrel}). In particular, the near-zero edge values in the low-temperature observations from shot 156900 make the L-mode relative error sensitive to small absolute differences.
+
+Before turning to the per-diagnostic analyses, we fix the selection protocol: model selection in the following subsections is restricted to the full-loss configurations. The constraint-off and single-term-removal variants serve as ablation diagnostics rather than additional candidates: choosing the best variant per diagnostic on the test set would compromise the held-out character of the evaluation and reward configurations that happen to fit these seven discharges. Keeping one common loss setting makes architectures and diagnostics comparable under identical training conditions.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig2_hmode_overlay.png}
+\caption{Representative H-mode profiles for the three diagnostics. Each panel compares the measured samples, the mtanh fit and the five neural network fits. The grey band is centred on the mtanh profile and is defined from local measurement residuals (Section~\ref{sec:time}). Examples ($H_{98} = 0.78$--$0.96$) were chosen near the median $H_{98}$ of the eligible H-mode time points and screened for non-finite values, non-monotone spikes and large departures from the band. The smooth-transition zone ($\rho = 85\%$--$90\%$) is lightly shaded and the pedestal region ($\rho \geq 90\%$) is shaded gold.}
+\label{fig:hmode}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig6_mae_boxplot.png}
+\caption{Distribution of MAE relative to mtanh. The panels use the available $T_e$, $n_e$ and $T_i$ test profiles, respectively. Boxes show medians and quartiles. Mean values are annotated.}
+\label{fig:boxplot}
+\end{figure}
+
+\subsection{Electron temperature $T_e$ analysis}
+
+\subsubsection{Ablation of the auxiliary loss terms}
+
+We retrained four architectures with all four auxiliary weights set to zero, retaining the region-weighted MSE (Table~\ref{tab:abl_te}). We then removed each term individually while keeping the others at their baseline weights (Table~\ref{tab:abl_pc_te} and Figure~\ref{fig:abl_pc_te}). Removing all four terms reduced the mean $T_e$ MAE for ProfileNet and Transformer by 10.9\% and 12.1\%, respectively, and increased it for LSTM and CNN-1D by 18.8\% and 32.5\%.
+
+\begin{table}[htbp]
+\centering\small
+\caption{$T_e$ MAE (keV) with the full loss and after removing all four auxiliary terms. The relative change $\Delta$ is calculated with respect to the full-loss mean across 33 time points.}
+\label{tab:abl_te}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.493 & 0.439 & \textbf{$-$10.9\%} (improved) \\
+LSTM (DeepONet)         & 0.362 & 0.430 & \textbf{+18.8\%} (degraded) \\
+CNN-1D (no DeepONet)    & 0.337 & 0.446 & \textbf{+32.5\%} (degraded) \\
+Transformer (DeepONet)  & 0.358 & 0.314 & \textbf{$-$12.1\%} (improved) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Removing the smoothness penalty increased the error by 32\% for CNN-1D and 44\% for LSTM. For LSTM, removing the monotonicity or log-space term also increased the error by 44\% or 34\%, respectively. ProfileNet's error increased by 5--17\% when individual terms were removed, even though removing them together reduced its error. This non-additive response shows that the effect of removing one term depends on the retained terms. Removing the axis-boundary penalty changed the means by $-9\%$ to $+5\%$ across the four architectures.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$T_e$ loss ablation across 33 time points. Percentage changes are relative to the full-loss MAE (first data row).}
+\label{tab:abl_pc_te}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Term removed} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\midrule
+Physics-on MAE (keV) & 0.493 & 0.362 & 0.337 & 0.358 \\
+\midrule
+$\mathcal{L}_{\text{mono}}$ only   & $+17\%$ & \textbf{$+44\%$} & $-1\%$ & $+12\%$ \\
+$\mathcal{L}_{\text{bdy}}$ only    & $+5\%$ & $-1\%$ & $-9\%$ & $+2\%$ \\
+$\mathcal{L}_{\text{smooth}}$ only & $+12\%$ & \textbf{$+44\%$} & \textbf{$+32\%$} & $-1\%$ \\
+$\mathcal{L}_{\log}$ only          & $+10\%$ & $+34\%$ & $-15\%$ & $+12\%$ \\
+All constraints                    & $-11\%$ & $+19\%$ & $+32\%$ & $-12\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint.png}
+\caption{Per-term loss ablation for $T_e$. Each bar gives the percentage change in mean MAE relative to the corresponding model trained with all auxiliary terms. Negative values indicate lower error.}
+\label{fig:abl_pc_te}
+\end{figure}
+
+\subsubsection{Pedestal region fitting}
+
+The pedestal region carries the steep H-mode gradient and merits closer inspection. Figure~\ref{fig:pedestal} shows the region $0.85 \leq \rho \leq 1$ for the $T_e$ examples in Figure~\ref{fig:hmode}. The model curves generally follow the reference across the pedestal in these examples. CNN-1D departs from the reference near the outer edge ($\rho > 0.95$), where the illustrated measurements provide less coverage. A whole-profile metric would obscure this local departure, which is why the pedestal panels complement the MAE.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig4_pedestal_zoom.png}
+\caption{$T_e$ pedestal detail for the same H-mode examples as in Figure~\ref{fig:hmode}. The vertical dotted line marks $\rho = 0.95$. The grey band shows the same residual-based range as in Figure~\ref{fig:hmode}. The dashed line at $\rho = 0.9$ marks the start of the pedestal fit. The arrow marks the pedestal at the steepest gradient of the mtanh reference.}
+\label{fig:pedestal}
+\end{figure}
+
+\subsubsection{Model selection}
+
+CNN-1D was selected for $T_e$. It had the lowest all-profile MAE in Table~\ref{tab:metrics} (0.337 keV), the highest mean in-band fraction (67.4\%, Table~\ref{tab:band}) and a Pearson correlation of 0.88 for the core-to-edge ratio (Figure~\ref{fig:peakedness}). Transformer attained a mean in-band fraction of 66.9\% and the lowest mean L-mode MAE (0.162 keV). The pairwise tests did not establish a separate L-mode advantage.
+
+\subsection{Electron density $n_e$ analysis}
+
+\subsubsection{Ablation experiments}
+
+Removing the four auxiliary terms reduced the mean $n_e$ MAE for LSTM, CNN-1D and Transformer by 30.2\%, 26.0\% and 41.0\%, respectively (Table~\ref{tab:abl_ne}). ProfileNet's mean increased by 7.8\%. The single-term results in Table~\ref{tab:abl_pc_ne} and Figure~\ref{fig:abl_pc_ne} show a different pattern. Removing the axis-boundary term approximately doubled each of the ProfileNet and LSTM errors ($+100\%$ and $+97\%$). Removing the log-space term increased the CNN-1D error by 52\% and decreased the Transformer error by 35\%. A term that helped one architecture could hurt another, and its effect sometimes reversed between the two diagnostics.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$n_e$ MAE ($10^{19}$ m$^{-3}$) with the full loss and after removing all four auxiliary terms. $\Delta$ is the relative change with respect to the full-loss mean across 29 time points.}
+\label{tab:abl_ne}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.056 & 0.060 & \textbf{$+7.8\%$} (degraded) \\
+LSTM (DeepONet)         & 0.058 & 0.041 & \textbf{$-30.2\%$} (improved) \\
+CNN-1D (no DeepONet)    & 0.063 & 0.047 & \textbf{$-26.0\%$} (improved) \\
+Transformer (DeepONet)  & 0.077 & 0.046 & \textbf{$-41.0\%$} (improved) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$n_e$ loss ablation across 29 time points. Percentage changes are relative to the full-loss MAE (first data row, in $10^{19}$ m$^{-3}$).}
+\label{tab:abl_pc_ne}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Term removed} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\midrule
+Physics-on MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
+\midrule
+Only $\mathcal{L}_{\text{mono}}$   & \textbf{$+61\%$} & $-16\%$ & $-10\%$ & $+57\%$ \\
+Only $\mathcal{L}_{\text{bdy}}$    & \textbf{$+100\%$} & \textbf{$+97\%$} & $-8\%$ & $+12\%$ \\
+Only $\mathcal{L}_{\text{smooth}}$ & $+19\%$ & $+20\%$ & $-14\%$ & $-24\%$ \\
+Only $\mathcal{L}_{\log}$          & $+28\%$ & $+8\%$ & \textbf{$+52\%$} & \textbf{$-35\%$} \\
+All constraints                    & $+8\%$ & $-30\%$ & $-26\%$ & $-41\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint_ne.png}
+\caption{Per-term loss ablation for $n_e$. Percentage changes are computed relative to the corresponding model trained with all auxiliary terms.}
+\label{fig:abl_pc_ne}
+\end{figure}
+
+\subsubsection{Model selection}
+
+We selected ProfileNet for $n_e$ on the basis of the lowest mean MAE with the full training loss (0.056 $\times 10^{19}$ m$^{-3}$) and a Pearson correlation of 0.91 for the core-to-edge ratio. CNN-1D had the largest mean in-band fraction (56.5\%), followed by ProfileNet (53.1\%). The LSTM ablation without auxiliary terms reached a lower MAE (0.041 $\times 10^{19}$ m$^{-3}$) than either full-loss model; as discussed in Section~\ref{sec:overall}, selection is confined to the full-loss configurations.
+
+\subsection{Ion temperature $T_i$ analysis}
+
+\subsubsection{Ablation experiments}
+
+The $T_i$ training data comprised approximately 148 H-mode examples. Table~\ref{tab:abl_ti} gives the full-loss and auxiliary-loss-off results. Removing all four terms reduced the mean MAE for ProfileNet, LSTM and CNN-1D by 14.4\%, 12.2\% and 52.2\%, respectively, and increased it for Transformer by 27.5\%. The available comparison is limited to removing all four terms together, given the small training set. The baseline values in Table~\ref{tab:abl_ti} differ from the overall means in Table~\ref{tab:metrics} and come from this ablation comparison.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$T_i$ MAE (keV) in this ablation comparison across 27 time points. $\Delta$ is the relative change with respect to the ablation's full-loss mean.}
+\label{tab:abl_ti}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.092 & 0.078 & \textbf{$-14.4\%$} (improved) \\
+LSTM (DeepONet)         & 0.080 & 0.070 & \textbf{$-12.2\%$} (improved) \\
+CNN-1D (no DeepONet)    & 0.148 & 0.071 & \textbf{$-52.2\%$} (improved) \\
+Transformer (DeepONet)  & 0.082 & 0.104 & \textbf{$+27.5\%$} (degraded) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Decoder comparison and dual input}
+
+A second comparison contrasts the two CNN variants. CNN-DeepONet with CoordDecoder achieved a mean $T_i$ MAE of 0.072 keV, compared with 0.145 keV for CNN-1D with its convolutional decoder (Table~\ref{tab:metrics}). The input typically includes 5--15 irregularly spaced TXCS samples. Both models also use the $T_e$ pedestal input, which was shared in this comparison. The result compares the two model configurations on the same profiles. A separate comparison would be required to quantify the contribution of the pedestal input.
+
+\subsubsection{Model selection}
+
+We selected LSTM for $T_i$. It gave the lowest full-loss mean MAE (0.070 keV), and LSTM and CNN-DeepONet had the same mean in-band fraction (78.3\%). Across the five models, the correlations of the $T_i$ core-to-edge ratios with the reference ranged from 0.52 to 0.73.
+
+\subsection{Cross-diagnostic comparisons}
+
+Three further comparisons cut across the per-diagnostic structure: an external fitting benchmark (GPR), the confinement-mode split and a shape metric (the core-to-edge ratio).
+
+\subsubsection{Comparison with Gaussian process regression}
+
+For each test profile we fitted a Gaussian process with a radial basis function (RBF) covariance kernel and a white-noise component~\cite{r11,r12}. Its hyperparameters were optimized by marginal likelihood on the measured samples for that profile. Table~\ref{tab:gpr} compares the GPR, mtanh and stored ProfileNet curves at the diagnostic positions. GPR is evaluated on the samples used for its fit. ProfileNet takes the diagnostically valid samples as inputs at inference and was trained offline against mtanh curves from separate discharges. This analysis measures fit-to-scatter agreement under the respective workflows.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Fit-to-scatter MAE (mean $\pm$ standard deviation) at the measured channel positions. GPR hyperparameters were fitted for each profile separately. CPU times are per profile.}
+\label{tab:gpr}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Diagnostic} & \textbf{GPR} & \textbf{mtanh} & \textbf{ProfileNet} & \textbf{GPR fit time} \\
+\midrule
+$T_e$ (keV)       & 0.562$\pm$0.542 & 0.698$\pm$0.383 & 0.893$\pm$0.445 & $\sim$260 ms \\
+$n_e$ ($10^{19}$ m$^{-3}$) & 0.286$\pm$0.101 & 0.333$\pm$0.114 & 0.437$\pm$0.088 & $\sim$240 ms \\
+$T_i$ (keV)    & 0.099$\pm$0.043 & 0.143$\pm$0.078 & 0.160$\pm$0.077 & $\sim$340 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+GPR gave the lowest fit-to-scatter MAE for all three quantities. The mean errors were about 20\%, 14\% and 31\% below those of mtanh for $T_e$, $n_e$ and $T_i$, respectively, with $p$ values of 0.009, $<$0.001 and $<$0.001. These are in-sample comparisons with the measured scatter. GPR required approximately 240--340 ms per profile with per-profile hyperparameter optimization. The neural network inference times were approximately 14--19 ms per profile.
+
+\subsubsection{H-mode and L-mode comparison}
+
+Figure~\ref{fig:hl} summarizes the MAEs for the H-mode and L-mode groups defined in Section~\ref{sec:data}. The L-mode group includes the low-$T_e$ times in shot 156900. The H-mode group includes six points from shot 158100 near the threshold ($H_{98} = 0.73$--$0.78$) and the hotter shot 156400, whose core reference $T_e$ reached 7.2 keV. Figure~\ref{fig:lmode} shows examples from the L-mode group.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{paper_results/figures/fig7_hl_comparison.png}
+\caption{MAE relative to mtanh for each diagnostic and network, grouped using the study threshold. Solid bars denote $H_{98} \geq 0.7$ and hatched bars denote $0 < H_{98} < 0.7$.}
+\label{fig:hl}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig3_lmode_overlay.png}
+\caption{Representative L-mode fits across $T_e$, $n_e$ and $T_i$. Each panel shows the measurements, mtanh and the five neural network fits. The grey band is defined as in Figure~\ref{fig:hmode}. The blue-shaded edge region ($\rho \geq 85\%$) shows the smooth rollover without the steep pedestal of Figure~\ref{fig:hmode}.}
+\label{fig:lmode}
+\end{figure}
+
+\subsubsection{Core-to-edge profile ratio}
+
+We use \emph{peakedness} here to denote the core-to-edge ratio $y_{\text{core}}/y_{\text{edge}}$, where $y_{\text{core}}$ is the value on the magnetic axis (the first grid point, $\rho = 0$) and $y_{\text{edge}}$ is the mean over the outermost ten grid points ($\rho \approx 0.95$--$1.0$); a small positive floor is applied to the edge mean to avoid division by zero. Figure~\ref{fig:peakedness} compares the ratios for the fitted and reference profiles at the held-out time points. Pearson's $r$ ranged from 0.91 to 0.97 for $n_e$, 0.52 to 0.73 for $T_i$ and 0.37 to 0.92 for $T_e$. For $T_e$, CNN-1D and Transformer gave correlations of 0.88 and 0.92, respectively. These correlations measure how the predicted and reference ratios vary together.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig5_peakedness_scatter.png}
+\caption{Core-to-edge ratios for neural network predictions and mtanh references. Each point represents one time point, with colours indicating discharge. The dashed line indicates equality, and the panels report Pearson's $r$.}
+\label{fig:peakedness}
+\end{figure}
+
+\subsection{Inference time and fit screening}
+\label{sec:time}
+
+The measured inference times per profile on one CPU core were approximately 15 ms for ProfileNet, 14 ms for LSTM, 16 ms for CNN-1D, 16 ms for CNN-DeepONet and 19 ms for Transformer. The mtanh fits took 14--119 ms for $T_e$ (median 93 ms), 42--2320 ms for $n_e$ (median 76 ms) and 2.4--4.0 ms for $T_i$. The selected $T_e$ network thus ran about six times as fast as the median $T_e$ reference fit on this benchmark. The selected $T_i$ network took longer than the $T_i$ reference fit. The three selected models had a combined inference time below 50 ms.
+
+A second operational question is whether a fitted profile stays within the spread of the measurements that produced it. For each reference profile, we define a residual-based acceptance band centred on the mtanh curve. Its half-width is the median of $|y_{\text{scatter}} - y_{\text{mtanh}}|$ in each of 20 uniform bins of $\rho$ (bins with fewer than two points are omitted), interpolated to the output grid, smoothed with a 9-point moving average and subject to a minimum half-width of 0.05 in the relevant profile units (keV for $T_e$ and $T_i$, $10^{19}$~m$^{-3}$ for $n_e$). A predicted grid point is counted as in-band when it falls within this interval. Table~\ref{tab:band} reports the mean in-band fraction across available test profiles. This is a study-defined screening metric based on the reference and the local measurement residuals. CNN-1D led the in-band measure for $T_e$ and $n_e$. LSTM and CNN-DeepONet led for $T_i$. The metric requires a reference fit and leaves the performance of a stand-alone production screening procedure to be tested.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Mean in-band fraction (\% $\pm$ standard deviation) across the available test profiles. Bold type denotes the highest displayed mean in each row.}
+\label{tab:band}
+\begin{tabular}{l c c c c c}
+\toprule
+\textbf{Diag.} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{CNN-DeepONet} & \textbf{Transformer} \\
+\midrule
+$T_e$ & 58.8$\pm$19.3 & 65.4$\pm$17.4 & \textbf{67.4$\pm$22.8} & 60.3$\pm$24.4 & 66.9$\pm$25.1 \\
+$n_e$ & 53.1$\pm$18.6 & 48.3$\pm$15.4 & \textbf{56.5$\pm$7.8} & 36.3$\pm$11.9 & 33.6$\pm$10.9 \\
+$T_i$ & 72.9$\pm$27.0 & \textbf{78.3$\pm$26.0} & 46.7$\pm$18.0 & 78.3$\pm$16.5 & 73.6$\pm$21.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Confinement-mode identification}
+\label{sec:mode-results}
+
+Table~\ref{tab:auc} reports the test-set AUC for every architecture and diagnostic, for both the fine-tuned heads and the frozen-encoder probes, together with the ensemble, all from the fixed combined-loss checkpoints. The temperature heads classify the 24 labeled test points with AUC up to 0.92 for the fine-tuned heads and up to 0.95 for the frozen-encoder probes, and the ten-head ensemble reaches 0.893, with 0.875 accuracy and 0.850 balanced accuracy at the 0.5 threshold. The temperature channel carries essentially all of the mode information: the density heads stay within AUC 0.38--0.69 (several collapse to a constant prediction), consistent with the weak pedestal of the EAST reflectometer $n_e$ profiles. On the validation split, the fine-tuned $T_e$ heads reach AUC 0.69--0.80 and the probes 0.67--0.75; as noted, only two L-mode discharges fall in the validation fold per diagnostic, so these numbers are noisy and we do not rank architectures by them.
+
+The probe column of Table~\ref{tab:auc} is the key result: a linear head trained on the \emph{frozen} regression-trained encoders reaches $T_e$ AUC up to 0.95 (Transformer), comparable to or above the fine-tuned heads on this test set. The mode signature is therefore already present in the latent representations learned for pure profile regression, before any classification training; the multi-task fine-tune mainly recalibrates the head. The table also confirms that the encoder choice matters less than the diagnostic: the five architectures agree to within 0.2 AUC on $T_e$, while the density channel stays weak for every architecture.
+
+\begin{table}[htbp]
+\centering
+\caption{Test-set AUC (24 labeled time points, 14 H / 10 L; $n_e$ evaluated on 22 points, two H points lacking reflectometer data) for fine-tuned and frozen-encoder-probe heads, from the fixed combined-loss checkpoints. The ensemble averages the sigmoid probabilities of all ten heads.}
+\label{tab:auc}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Fine-tuned} & \multicolumn{2}{c}{Linear probe} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Architecture & $T_e$ & $n_e$ & $T_e$ & $n_e$ \\
+\midrule
+ProfileNet (set encoder) & 0.757 & 0.442 & 0.736 & 0.450 \\
+LSTM & 0.921 & 0.442 & 0.900 & 0.433 \\
+Transformer & 0.893 & 0.542 & 0.950 & 0.458 \\
+CNN-DeepONet & 0.821 & 0.692 & 0.857 & 0.600 \\
+CNN-1D (control) & 0.807 & 0.383 & 0.350 & 0.425 \\
+\midrule
+Ensemble (10 heads) & \multicolumn{2}{c}{0.893} & \multicolumn{2}{c}{0.900} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:class} shows the ensemble confusion matrix at the 0.5 threshold: all 14 H-mode points and 7 of 10 L-mode points are classified correctly (0.875 accuracy, 0.850 balanced accuracy). The nine unlabeled test points behave as expected of genuinely uncertain samples: the six shot-156010 points (whose $H_{98}$ readout is zero) receive $P(\mathrm{H}) = 0.46$--0.54, near ambiguity, while the three shot-158500 points receive 0.62--0.77.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/fig_classification.png}
+\caption{Left: ensemble confusion matrix on the 24 labeled test points (combined-loss checkpoints, 0.5 threshold). Right: per-model accuracy and AUC on the same points; the five $T_e$ heads (blue/purple bars) dominate the five $n_e$ heads.}
+\label{fig:class}
+\end{figure}
+
+Figure~\ref{fig:evol} compares the ensemble $P(\mathrm{H})$ at each test time point with the $H_{98}(t)$ evolution (right axis, green) for all seven test discharges. The probabilities are under-calibrated in absolute value (they span roughly 0.41--0.77 instead of the full $[0,1]$ interval, an expected consequence of averaging ten differently calibrated heads), but their \emph{ordering} follows the confinement trajectory. Within every multi-point shot the ranking is correct: in shot 156100 the single H-mode point ($H_{98}=1.10$) receives $P(\mathrm{H})=0.57$, above all five L-mode points (0.41--0.48, $H_{98}=0.56$--0.67); the six H-mode points of shot 156400 ($H_{98}=0.85$--1.15) receive 0.60--0.66, all above threshold; and the six shot-158100 H points receive 0.51--0.54, all above threshold. The four shot-156900 points, labeled L on a carried-forward flat $H_{98}=0.698$ readout, receive 0.43--0.53, borderline values that reflect how marginal that label is. The sole ranking inversion in the labeled set is the transition shot 156005, whose H point (0.52) scores marginally below its L point (0.55). This ordering agreement is the $H_{98}$-based cross-validation of the classifier: the mode probability derives from the profile shape alone and never sees the confinement factor at inference time.
+
+Because the 24 labeled points belong to only five discharges, the pointwise AUC should be accompanied by a shot-clustered uncertainty estimate. A bootstrap that resamples discharges (not points; 2000 replicates) gives a median ensemble AUC of 0.89 with a 90\% interval of 0.48--1.0. The wide interval reflects the small number of clusters rather than poor discrimination, and the point estimate of 0.893 should be read with this caveat. As a formal shot-level statistic, only two mixed-mode shots carry both classes: the ranking is correct in shot 156100 (the single H point scores above all five L points) and inverted in the transition shot 156005, i.e.\ a shot-level ranking of 1/2; the per-shot comparison of Figure~\ref{fig:evol}, including the all-H and all-L shots, remains the primary shot-level evidence.
+
+\subsubsection{Corroboration by an independent channel}
+
+The $H_{98}$ labels and the validation share the same basis, so we looked for a physically independent channel against which the labeling can be checked. The EAST MDSplus tree stores multi-chord soft X-ray (SXR) arrays, which respond to the confinement change through a different physics (edge and core radiation) than the energy-confinement factor. The down chord SXR10D was fetched for 26 discharges of the development corpus. Because the absolute calibration of the chord varies between discharges, the trace is standardized within each discharge before pooling. Of the 26 discharges, 8 contain index time points on both sides of the $H_{98}=0.7$ threshold; within each of these mixed-mode discharges, the per-shot standardized SXR10D separates the H-labeled points from the L-labeled points with a median AUC of 0.955 (mean 0.917; seven of eight discharges above 0.88, one at 0.62), as shown in Figure~\ref{fig:sxr}. The radiation channel therefore agrees with the confinement factor on the within-discharge mode ordering, providing an independent corroboration of the $H_{98}$ labeling used to train and validate the classifier. A direct classifier-versus-SXR comparison on the 18 labeled test points for which SXR traces are available is inconclusive (Spearman $r=0.07$), because only two of the four discharges are mixed-mode, so the test set carries little within-discharge ordering information; a larger mixed-mode test sample would be required for a definitive cross-validation.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{paper_results/mode_signal_probe/bulk/fig_sxr10d_mixed_shots.png}
+\caption{Per-shot standardized SXR10D (blue circles, left axis) and $H_{98}$ (orange squares, right axis) at the index time points of the eight mixed-mode discharges of the development corpus. The radiation channel and the confinement factor place the same within-discharge ordering on the mode (median AUC 0.955).}
+\label{fig:sxr}
+\end{figure}
+
+The miscalibration noted above can be quantified. Figure~\ref{fig:cal} shows the reliability curve of the ensemble on the 24 labeled points: the expected calibration error (ECE, ten equal-width bins) is 0.31 and the Brier score is 0.20, both dominated by the compressed probability range. Single-parameter temperature scaling improves the ECE only marginally (0.31 to 0.26) because the compression is not a slope defect. The operational $\pm 0.05$ review band of Section~\ref{sec:mode} is therefore the practical response: near-threshold profiles are flagged for review rather than assigned, and users should treat $P(\mathrm{H})$ as a ranking score rather than a calibrated probability.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{paper_results/advisor/fig_calibration.png}
+\caption{Reliability curve of the ten-head ensemble on the 24 labeled test points (combined-loss checkpoints). Error bars mark ten equal-width probability bins with their bin counts. The ensemble is under-confident in the mid-range (fractions stay below the diagonal), giving an expected calibration error of 0.31 and a Brier score of 0.20.}
+\label{fig:cal}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{paper_results/fig_mode_validation.png}
+\caption{Ensemble $P(\mathrm{H})$ (left axis, colored by the true label: red H, blue L, gray squares unknown) at the test time points of the seven withheld discharges, against the $H_{98}$ evolution (green step line, right axis; the dashed line marks the 0.7 label threshold). The profile-derived probabilities reproduce the $H_{98}$ ordering within each shot, with the marginal shot-156900 case and the unlabeled shot-158500 points discussed in the text.}
+\label{fig:evol}
+\end{figure}
+
+As a negative control for interpretability, Figure~\ref{fig:interp} scatters the ensemble probability against the pedestal steepness of the mtanh reference. The association is weak: Spearman $r(P(\mathrm{H}), \mathrm{steepness}) = 0.41$ on the labeled points, and the steepness scalar by itself separates the labels only at chance level (AUC 0.55, versus 0.893 for the full-shape ensemble; $r(\mathrm{steepness}, \mathrm{label}) = 0.09$, $p = 0.69$). The reason is visible in the data: the steepest normalized gradients in the test set belong to shot 156900, a cold L-mode discharge (core $T_e \approx 0.4$~keV) whose modest absolute edge gradient is inflated by the core normalization. Any single scalar is exposed to such artifacts; the network sees the whole profile shape and is not misled. The mode signature is therefore a shape-wide property (pedestal presence, its height relative to the core, and the core-edge structure jointly), extracted by the DeepONet latent representation.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{paper_results/fig_interpretability.png}
+\caption{Ensemble $P(\mathrm{H})$ versus normalized pedestal steepness of the mtanh reference, colored by the true label. The single scalar neither separates the modes (steepness-only AUC 0.55) nor strongly correlates with the ensemble probability ($r = 0.41$ on labeled points), showing that the mode signature is distributed across the full profile shape.}
+\label{fig:interp}
+\end{figure}
+
+\section{Discussion}
+
+\subsection{Effect of the coordinate decoder and loss}
+
+The ablations point to two structural factors: the decoder and the auxiliary loss terms. The shared coordinate decoder evaluates a finite set of learned basis functions at each radius. The branch coefficients weight those functions before the Softplus transform. This architecture shares information over radius and produces differentiable curves prior to post-processing. The magnitude of radial derivatives also depends on the learned coefficients. The $T_e$ ablations show that the value of the auxiliary penalties depends on the encoder: the full loss improved the results for LSTM and CNN-1D, while ProfileNet and Transformer had lower MAE with the region-weighted loss alone.
+
+A complementary view inspects the learned basis functions themselves. Figure~\ref{fig:trunk} shows six trunk basis functions and the distribution of dominant spatial frequencies estimated by a fast Fourier transform (FFT)~\cite{r34} for the 128 functions. Each dominant peak is at or below 3 cycles per unit $\rho$, with a median of 1. These peaks characterize where the individual basis spectra are strongest. The bandwidths of the basis functions, the weighted sums and the final profiles remain unquantified.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{paper_results/figures/fig_trunk_spectrum.png}
+\caption{Spatial-frequency analysis of CoordDecoder. Panel (a) shows six of the learned basis functions. Panel (b) shows the dominant FFT peak of each of the 128 functions, with a median of 1 cycle per unit $\rho$.}
+\label{fig:trunk}
+\end{figure}
+
+\subsection{Diagnostic sampling and model selection}
+
+The best mean full-loss MAE was obtained with CNN-1D for TS $T_e$, ProfileNet for $n_e$ and LSTM for TXCS $T_i$. The TS samples are comparatively dense in this dataset, the $n_e$ channel radii are irregularly spaced and the TXCS inputs are sparse. The CNN variants showed diagnostic-dependent differences. The CNN-DeepONet $T_i$ error was about 50\% lower than that of CNN-1D. Its $T_e$ MAE was 0.391 versus 0.337 keV and its $n_e$ MAE was (0.075 versus 0.063) $\times 10^{19}$ m$^{-3}$. Sampling density is one contributing explanation, alongside differences in radial spacing, measurement noise, target shape and training coverage.
+
+\subsection{Limitations and outlook}
+
+The training samples were drawn from H-mode time points (approximately 342 for $T_e$, 302 for $n_e$ and 148 for $T_i$), so the L-mode and unknown-mode test profiles evaluate out-of-distribution generalization. The test set contains seven discharges. Diagnostic coverage varies across the held-out time points. On $T_e$, an exploratory model trained directly against the diagnostic samples rather than against the mtanh targets gave a fit-to-scatter MAE of 0.919 keV, compared with 0.894 keV for the mtanh-supervised model and 0.698 keV for the mtanh fit. The supervised task and principal evaluation therefore address approximation of the reference profiles. Tests against independent measurements and downstream transport calculations would extend the evaluation. The planned ONETWO validation could not be completed because of a reported input compatibility issue.
+
+The current models provide point estimates. Predictive uncertainty could be investigated using Monte Carlo dropout or deep ensembles~\cite{r35,r36}. Related fusion work has used Fourier neural operators for plasma surrogates~\cite{r37}, physics-informed neural networks (PINNs) for equilibrium reconstruction and other inverse problems~\cite{r38,r39,r40}, and neural network surrogates for kinetic EFIT~\cite{r41}. These methods cover other stages of the analysis chain; our contribution is confined to the preprocessing of measured kinetic profiles.
+
+\subsection{Confinement-mode information in the learned representation}
+
+The classification results add a physical finding to the fitting study. The probe column of Table~\ref{tab:auc} shows that the mode signature is present in the latent representations before any classification training: a head trained on the frozen encoders reaches $T_e$ AUC up to 0.95, comparable to or above the fine-tuned heads. The negative control shows why: the information is not concentrated in the most obvious scalar candidate, the normalized pedestal steepness, but is distributed across the profile shape that the branch--trunk representation encodes. The weakness of the density channel is consistent with the physics: EAST reflectometer $n_e$ profiles carry a much weaker pedestal than $T_e$, and the $n_e$ sample contains only 50 L-mode samples (four L-mode discharges in the training split) against 205 for $T_e$, so part of the gap is also statistical power rather than physics.
+
+For the batch workflow this capability is nearly free: the same forward pass that produces the fitted profile also produces the mode label, at the cost of one two-layer head, removing the need to query and threshold $H_{98}$ manually during database curation. Two caveats apply. The labels are themselves derived from $H_{98}$, so the shot-level validation of Section~\ref{sec:mode-results} tests that the classifier recovers from profile shape the quantity that generated the labels; a physically independent channel (soft X-ray emission, Section~\ref{sec:mode-results}) corroborates the labeling within mixed-mode discharges, but no channel-level reference is available at every test point, and the validation therefore largely shares the $H_{98}$ basis with the labels. The labeled test set is also small (24 points), which is why we emphasize AUC and shot-level ordering. Whether the classifier can detect the L--H transition itself on a dense time series, and whether the recipe transfers to other devices, remain open questions.
+
+\section{Conclusion}
+
+Four DeepONet variants and a convolutional control were trained to reproduce the EAST mtanh reference fitter for automated batch preprocessing, and evaluated on 89 diagnostic profiles at 33 time points of seven held-out discharges. The selected full-loss models were CNN-1D for $T_e$ (MAE 0.337 keV), ProfileNet for $n_e$ ($0.056 \times 10^{19}$ m$^{-3}$) and LSTM for $T_i$ (0.070 keV); their combined single-core inference time was below 50 ms, suitable for feeding downstream transport and equilibrium codes.
+
+For $T_i$, the CNN-DeepONet MAE was about half that of CNN-1D. Ablations showed that the auxiliary shape and log-space terms affect architectures and diagnostics differently. Future work will expand the $T_i$ and L-mode training data, quantify predictive uncertainty, test the profiles in transport calculations and assess transfer to other devices.
+
+The fitting networks also identify the confinement mode. A two-layer head on the shared latent vector classifies the 24 labeled test points with a ten-head ensemble AUC of 0.893 (single $T_e$ heads up to 0.92 fine-tuned and 0.95 as frozen-encoder probes), all from a fixed validation-loss checkpoint rule, and the frozen-encoder probes match the fine-tuned heads, so the mode signature is already encoded by the regression task. The classification is not reducible to a single pedestal scalar, and the per-shot probabilities reproduce the $H_{98}(t)$ ordering; the probabilities themselves are under-calibrated and are treated as ranking scores with a review band near the threshold. The same forward pass that fits a profile can therefore tag its mode, adding automatic, fast-signal-free mode annotation to the batch preprocessing tool.
+
+\section*{Acknowledgments}
+
+The authors thank the EAST team for providing access to diagnostic data and for operational support. This work is supported by the National MCF Energy R\&D Program under Grant No. 2025YFE03050001, and the National Natural Science Foundation of China under Grant No. 12135015. During preparation of this manuscript, the authors used the generative AI tool Claude (Anthropic) to assist with drafting and language editing; the authors reviewed and edited the resulting material and take responsibility for the content of the publication.
+
+\section*{Appendix: Relative-error metrics}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Mean relative error (mean $\pm$ standard deviation, \%) against the mtanh reference by diagnostic and confinement group. Small reference values near the edge increase the relative error, especially for the low-$T_e$ times in shot 156900. Bold type denotes the lowest displayed mean in each row.}
+\label{tab:meanrel}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{c c | c c c c c}
+\toprule
+\textbf{Diag.} & \textbf{Mode} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{CNN-DeepONet} & \textbf{Transformer} \\
+\midrule
+\multirow{2}{*}{$T_e$ (keV)}
+    & H     & 48.3$\pm$19.5 & \textbf{37.3$\pm$13.1} & 38.8$\pm$12.6 & 50.7$\pm$18.5 & 46.0$\pm$15.8 \\
+    & L     & 97.2$\pm$130.2 & 84.1$\pm$94.8 & \textbf{43.5$\pm$25.3} & 47.6$\pm$34.5 & 47.2$\pm$44.7 \\
+\midrule
+\multirow{2}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
+    & H     & 3.2$\pm$0.8 & 3.4$\pm$1.3 & \textbf{3.1$\pm$1.4} & 4.1$\pm$1.0 & 4.1$\pm$0.6 \\
+    & L     & \textbf{3.5$\pm$1.3} & 3.9$\pm$1.5 & 3.5$\pm$0.9 & 4.0$\pm$1.3 & 4.3$\pm$1.4 \\
+\midrule
+\multirow{2}{*}{$T_i$ (keV)}
+    & H     & 15.6$\pm$4.8 & 14.3$\pm$6.8 & 19.4$\pm$9.8 & \textbf{12.6$\pm$3.1} & 14.7$\pm$3.8 \\
+    & L     & 12.5$\pm$8.3 & \textbf{9.1$\pm$4.0} & 21.3$\pm$2.8 & 10.1$\pm$4.2 & 10.3$\pm$1.3 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section*{Appendix: Validation-AUC-selected checkpoints}
+
+For completeness we report the results obtained when the snapshot of each training run is instead selected by the validation AUC. The selection rule is not used in the main text because it peeks at the validation AUC, but the comparison illustrates the sensitivity of the small test set to the checkpoint choice.
+
+\begin{table}[htbp]
+\centering
+\caption{Test-set AUC (24 labeled time points, 14 H / 10 L; $n_e$ on 22 points) from validation-AUC-selected checkpoints. The ten-head ensemble reaches 0.957 at accuracy 0.708 (0.875 accuracy at the 0.5 threshold for the combined-loss checkpoints, Table~\ref{tab:auc}).}
+\label{tab:auc_aucbest}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Fine-tuned} & \multicolumn{2}{c}{Linear probe} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Architecture & $T_e$ & $n_e$ & $T_e$ & $n_e$ \\
+\midrule
+ProfileNet (set encoder) & 0.743 & 0.492 & 0.707 & 0.533 \\
+LSTM & 0.921 & 0.442 & 0.907 & 0.458 \\
+Transformer & 0.929 & 0.533 & 0.943 & 0.458 \\
+CNN-DeepONet & 0.814 & 0.708 & 0.921 & 0.558 \\
+CNN-1D (control) & 0.900 & 0.550 & 0.793 & 0.492 \\
+\midrule
+Ensemble (10 heads) & \multicolumn{2}{c}{0.957} & \multicolumn{2}{c}{0.907} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{CRediT authorship contribution statement}
+
+\textbf{C.Y. Hu}: Methodology, Software, Formal analysis, Writing -- original draft. \textbf{Q. Zang}: Supervision, Resources, Writing -- review \& editing. \textbf{J.H. Hu}: Formal analysis, Writing -- review \& editing.
+
+\section*{Declaration of competing interest}
+
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Data availability}
+
+The data supporting the findings of this study are available from the corresponding author upon reasonable request. EAST experimental data are managed by the Institute of Plasma Physics, Chinese Academy of Sciences, Hefei, China.
+
+\begin{thebibliography}{99}
+
+\bibitem{r1} Wan B N, Liang Y F, Gong X Z, Li J G \textit{et al} 2017 Overview of EAST experiments on the development of high-performance steady-state scenario \textit{Nucl. Fusion} \textbf{57} 102019
+
+\bibitem{r2} Zang Q \textit{et al} 2011 Upgraded multipulse laser and multipoint Thomson scattering diagnostics on EAST \textit{Rev. Sci. Instrum.} \textbf{82} 063502
+
+\bibitem{r3} Zhu Y X, Zang Q, Chu W \textit{et al} 2024 Preliminary results and analysis of a tangential TV Thomson scattering diagnostic system on EAST \textit{Fusion Eng. Des.} \textbf{208} 114696
+
+\bibitem{r4} Zhang S B, Gao X, Ling B L \textit{et al} 2014 Density profile and fluctuation measurements by microwave reflectometry on EAST \textit{Plasma Sci. Technol.} \textbf{16} 311--315
+
+\bibitem{r5} Wang F D, Shi Y J, Zhang W \textit{et al} 2011 Spatially resolved measurements of temperature and rotation velocity from the tangential imaging X-ray crystal spectrometer on the EAST tokamak \textit{J. Korean Phys. Soc.} \textbf{59} 2734--2738
+
+\bibitem{r6} St.~John H, Taylor T S, Lin-Liu Y R and Turnbull A D 1996 Transport simulation of negative magnetic shear discharges \textit{Plasma Physics and Controlled Nuclear Fusion Research 1994} (Proc.\ 15th Int.\ Conf., Seville, 1994) vol.\ 3 (Vienna: IAEA) pp.\ 603--614
+
+\bibitem{r7} Pankin A Y, Breslau J, Gorelenkova M, Andre R, Grierson B, Sachdev J, Goliyad M and Perumpilly G 2025 TRANSP integrated modeling code for interpretive and predictive analysis of tokamak plasmas \textit{Comput. Phys. Commun.} \textbf{312} 109611
+
+\bibitem{r8} Groebner R J, Baker D R, Burrell K H \textit{et al} 2001 Progress in quantifying the edge physics of the H mode regime in DIII-D \textit{Nucl. Fusion} \textbf{41} 1789--1802
+
+\bibitem{r9} Wang T, Zang Q, Han X, Xiao S, Hu A and Zhao J 2016 The research of EAST pedestal structure and preliminary application \textit{Plasma Sci. Technol.} \textbf{18} 967--973
+
+\bibitem{r10} Wei D, Wen F, Li G, Wu X, Zhou W \textit{et al} 2026 Rapid processing of experimental data for key plasma profiles on EAST tokamak \textit{AIP Adv.} \textbf{16} 085007
+
+\bibitem{r11} Chilenski M A, Greenwald M, Marzouk Y, Howard N T, White A E \textit{et al} 2015 Improved profile fitting and quantification of uncertainty in experimental measurements of impurity transport coefficients using Gaussian process regression \textit{Nucl. Fusion} \textbf{55} 023012
+
+\bibitem{r12} Michoski C, Oliver T A, Hatch D R, Diallo A \textit{et al} 2024 A Gaussian process guide for signal regression in magnetic fusion \textit{Nucl. Fusion} \textbf{64} 035001
+
+\bibitem{r13} Liu Z, Huang Y, Wu M, Luo Z \textit{et al} 2024 Plasma electron density profile tomography for EAST based on integrated data analysis \textit{Nucl. Fusion} \textbf{64} 126006
+
+\bibitem{r14} Jalalvand A, Kim S, Seo J, Hu Q \textit{et al} 2025 Multimodal super-resolution: discovering hidden physics and its application to fusion plasmas \textit{Nat. Commun.} \textbf{16} 8506
+
+\bibitem{r15} Lan T, Liu H, Ren Q, Zhu X \textit{et al} 2022 Electron density profile reconstruction with convolutional neural networks \textit{Plasma Phys. Control. Fusion} \textbf{64} 124003
+
+\bibitem{r16} Feng Y, Wan C, Huang J, Li G \textit{et al} 2026 Fast end-to-end plasma density profile reconstruction from microwave reflectometer data on EAST \textit{Nucl. Fusion} \textbf{66} 014004
+
+\bibitem{r17} Lu L, Jin P, Pang G, Zhang Z and Karniadakis G E 2021 Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators \textit{Nat. Mach. Intell.} \textbf{3} 218--229
+
+\bibitem{r18} Wang S, Wang H and Perdikaris P 2021 Learning the solution operator of parametric partial differential equations with physics-informed DeepONets \textit{Sci. Adv.} \textbf{7} eabi8605
+
+\bibitem{r19} Karniadakis G E, Kevrekidis I G, Lu L, Perdikaris P, Wang S and Yang L 2021 Physics-informed machine learning \textit{Nat. Rev. Phys.} \textbf{3} 422--440
+
+\bibitem{r20} ITER Physics Expert Groups on Confinement and Transport and Confinement Modelling and Database and ITER Physics Basis Editors 1999 Chapter 2: Plasma confinement and transport \textit{Nucl. Fusion} \textbf{39} 2175--2249
+
+\bibitem{r21} Chen Y, Li S, Wang F and Wang Y 2023 Upgrade of EAST data acquisition system \textit{Fusion Eng. Des.} \textbf{195} 113942
+
+\bibitem{r22} Lao L L, St.~John H, Stambaugh R D, Kellman A G and Pfeiffer W 1985 Reconstruction of current profile parameters and plasma shapes in tokamaks \textit{Nucl. Fusion} \textbf{25} 1611--1622
+
+\bibitem{r23} Elfwing S, Uchibe E and Doya K 2018 Sigmoid-weighted linear units for neural network function approximation in reinforcement learning \textit{Neural Netw.} \textbf{107} 3--11
+
+\bibitem{r24} Dugas C, Bengio Y, B\'elisle F, Nadeau C and Garcia R 2000 Incorporating second-order functional knowledge for better option pricing \textit{Adv. Neural Inf. Process. Syst.} \textbf{13}
+
+\bibitem{r25} Qi C R, Su H, Mo K and Guibas L J 2017 PointNet: Deep learning on point sets for 3D classification and segmentation \textit{Proc. IEEE Conf. on Computer Vision and Pattern Recognition} (Honolulu, HI) pp.\ 77--85
+
+\bibitem{r26} Hochreiter S and Schmidhuber J 1997 Long short-term memory \textit{Neural Comput.} \textbf{9} 1735--1780
+
+\bibitem{r27} Schuster M and Paliwal K K 1997 Bidirectional recurrent neural networks \textit{IEEE Trans. Signal Process.} \textbf{45} 2673--2681
+
+\bibitem{r28} Vaswani A, Shazeer N, Parmar N, Uszkoreit J, Jones L, Gomez A N, Kaiser \L{} and Polosukhin I 2017 Attention is all you need \textit{Adv. Neural Inf. Process. Syst.} \textbf{30} 5998--6008
+
+\bibitem{r29} He K, Zhang X, Ren S and Sun J 2016 Deep residual learning for image recognition \textit{Proc. IEEE Conf. on Computer Vision and Pattern Recognition} (Las Vegas, NV) pp.\ 770--778
+
+\bibitem{r30} Loshchilov I and Hutter F 2019 Decoupled weight decay regularization \textit{7th International Conference on Learning Representations} (New Orleans, LA)
+
+\bibitem{r31} Loshchilov I and Hutter F 2017 SGDR: Stochastic gradient descent with warm restarts \textit{5th International Conference on Learning Representations} (Toulon, France)
+
+\bibitem{r32} Fritsch F N and Butland J 1984 A method for constructing local monotone piecewise cubic interpolants \textit{SIAM J. Sci. Stat. Comput.} \textbf{5} 300--304
+
+\bibitem{r33} Wilcoxon F 1945 Individual comparisons by ranking methods \textit{Biometrics Bull.} \textbf{1} 80--83
+
+\bibitem{r34} Cooley J W and Tukey J W 1965 An algorithm for the machine calculation of complex Fourier series \textit{Math. Comput.} \textbf{19} 297--301
+
+\bibitem{r35} Gal Y and Ghahramani Z 2016 Dropout as a Bayesian approximation: Representing model uncertainty in deep learning \textit{Proc. Mach. Learn. Res.} \textbf{48} 1050--1059
+
+\bibitem{r36} Lakshminarayanan B, Pritzel A and Blundell C 2017 Simple and scalable predictive uncertainty estimation using deep ensembles \textit{Adv. Neural Inf. Process. Syst.} \textbf{30} 6402--6413
+
+\bibitem{r37} Gopakumar V, Pamela S, Zanisi L, Li Z \textit{et al} 2024 Plasma surrogate modelling using Fourier neural operators \textit{Nucl. Fusion} \textbf{64} 056025
+
+\bibitem{r38} Luo Y, Jiang B, Ma L, Zhang Y, Wang S, Wang B and Tan Y 2025 A physics-informed neural network for real-time, data-efficient plasma equilibrium reconstruction in SUNIST-2 \textit{30th IAEA Fusion Energy Conference} (Chengdu, China) contribution 3153 (conference preprint)
+
+\bibitem{r39} Rossi R, Gelfusa M and Murari A (on behalf of JET contributors) 2023 On the potential of physics-informed neural networks to solve inverse problems in tokamaks \textit{Nucl. Fusion} \textbf{63} 126059
+
+\bibitem{r40} Liao W, Luo Z, Huang Y, Wang Y \textit{et al} 2026 EAST plasma equilibrium reconstruction based on weight-adaptive physics-informed neural network \textit{Nucl. Eng. Technol.} \textbf{58} 104297
+
+\bibitem{r41} Sun X, Ak\c{c}ay C, Bechtel Amara T, Kruger S E, Lao L L, Liu Y, Madireddy S and McClenaghan J (The EFIT-AI Team) 2024 Impact of various DIII-D diagnostics on the accuracy of neural network surrogates for kinetic EFIT reconstructions \textit{Nucl. Fusion} \textbf{64} 086065
+
+% === PPCF 新增：模式辨识相关研究（2026-12-15 核实）===
+\bibitem{r42} Deng G-H, Xie P-C, Sun Y-W, Wang H-H, Xu J, Ma Q, Gu S, Sheng H, Yang H and Chen G-T 2025 Automatic identification of tokamak plasma confinement states (L-mode, ELM-free H-mode, and ELMy H-mode) with multi-task learning neural network \textit{Nucl. Fusion} \textbf{65} 076035
+
+\bibitem{r43} Jia Y, Wang H, Hu W, Guo B, Yang Q, Huang Y, Wang Y, Wu K, Luo Z, Zhang R, Zhu J, Yuan Q, Liu Z and Xiao B 2025 Plasma instability events detection and disruption prediction in EAST tokamak via heterogeneous-feature multi-task learning \textit{Proc.\ 30th IAEA Fusion Energy Conf.} (Chengdu, China) preprint, IAEA INIS jxg7b-s8357
+
+\end{thebibliography}
+
+\end{document}

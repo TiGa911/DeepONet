@@ -142,12 +142,35 @@ class ProfileCNN(nn.Module):
             nn.Conv1d(base_channels, 1, kernel_size, padding=padding),
         )
 
+        self.base_channels = base_channels
+        # 分类头占位（默认 None 不注册，旧检查点可 strict load；见 mode_classifier.py）
+        self.mode_head = None
+        # CNN-1D 无标量 z：在特征图上做全局最大池化得到分类潜向量（B, base_channels）
+        # （AdaptiveMaxPool1d 无参数，不进入 state_dict，不影响旧检查点 strict load）
+        self.mode_pool = nn.AdaptiveMaxPool1d(1)
+
+    def _encode(self, x):
+        """x: (B, 2, 201) → 特征图 (B, base_channels, 201)"""
+        return self.res_blocks(self.encoder(x))
+
+    def _decode(self, feat):
+        """特征图 → y: (B, 201)"""
+        out = self.decoder(feat).squeeze(1)
+        return F.softplus(out)
+
     def forward(self, x):
         """x: (B, 2, 201) → y: (B, 201)"""
-        out = self.encoder(x)
-        out = self.res_blocks(out)
-        out = self.decoder(out).squeeze(1)  # (B, 201)
-        return F.softplus(out)
+        return self._decode(self._encode(x))
+
+    def forward_with_mode(self, x):
+        """多任务前向：返回 (y, logits)。需已挂接 mode_head（输入维 base_channels）。"""
+        if self.mode_head is None:
+            raise RuntimeError(
+                'mode_head 未挂接。请先执行 model.mode_head = ModeHead(model.base_channels) '
+                '（见 profile_nn.mode_classifier）。')
+        feat = self._encode(x)
+        z = self.mode_pool(feat).squeeze(-1)  # (B, base_channels)
+        return self._decode(feat), self.mode_head(z)
 
 
 class ProfileCNN_Ti(nn.Module):
@@ -200,12 +223,36 @@ class ProfileCNN_Ti(nn.Module):
             nn.Conv1d(base_channels, 1, kernel_size, padding=padding),
         )
 
-    def forward(self, x_main, x_ped):
+        self.base_channels = base_channels
+        # 分类头占位（默认 None 不注册，旧检查点可 strict load；见 mode_classifier.py）
+        self.mode_head = None
+        # Ti 双输入：拼接特征图后全局最大池化 → (B, 2*base_channels)
+        self.mode_pool = nn.AdaptiveMaxPool1d(1)
+
+    def _encode(self, x_main, x_ped):
         f_main = self.main_res(self.main_enc(x_main))  # (B, C, L)
         f_ped = self.ped_res(self.ped_enc(x_ped))      # (B, C, L)
-        fused = torch.cat([f_main, f_ped], dim=1)       # (B, 2C, L)
+        return torch.cat([f_main, f_ped], dim=1)        # (B, 2C, L)
+
+    def _decode(self, fused):
         out = self.fusion(fused).squeeze(1)              # (B, L)
         return F.softplus(out)
+
+    def forward(self, x_main, x_ped):
+        return self._decode(self._encode(x_main, x_ped))
+
+    def forward_with_mode(self, x_main, x_ped):
+        """多任务前向（Ti 双输入版）：返回 (y, logits)。
+
+        需已挂接 mode_head（输入维 2*base_channels）。
+        """
+        if self.mode_head is None:
+            raise RuntimeError(
+                'mode_head 未挂接。请先执行 model.mode_head = ModeHead(2 * model.base_channels) '
+                '（见 profile_nn.mode_classifier）。')
+        fused = self._encode(x_main, x_ped)
+        z = self.mode_pool(fused).squeeze(-1)  # (B, 2*base_channels)
+        return self._decode(fused), self.mode_head(z)
 
 
 # ===========================================================================
@@ -217,12 +264,14 @@ class GridDataset(Dataset):
 
     def __init__(self, data_dir, datatype, split='train',
                  split_ratio=(0.7, 0.15, 0.15), grid_size=GRID_SIZE,
-                 split_method='random', plasma_mode='all'):
+                 split_method='random', plasma_mode='all', h98_csv=None):
         if split_method == 'stratified':
             self.base_ds = StratifiedProfileDataset(
-                data_dir, datatype, split, split_ratio, plasma_mode)
+                data_dir, datatype, split, split_ratio, plasma_mode,
+                h98_csv=h98_csv)
         else:
-            self.base_ds = ProfileDataset(data_dir, datatype, split, split_ratio)
+            self.base_ds = ProfileDataset(data_dir, datatype, split, split_ratio,
+                                          h98_csv=h98_csv)
         self.grid_size = grid_size
         self.is_ti = (datatype == 'Ti')
 
@@ -247,11 +296,13 @@ class GridDataset(Dataset):
                 'x_main': torch.from_numpy(x_main),
                 'x_ped': torch.from_numpy(x_ped),
                 'Y': item['Y'],
+                'mode_label': item.get('mode_label', -1),
             }
         else:
             return {
                 'x_main': torch.from_numpy(x_main),
                 'Y': item['Y'],
+                'mode_label': item.get('mode_label', -1),
             }
 
 
@@ -266,6 +317,21 @@ def collate_cnn(batch):
         return x_main, x_ped, Y
     else:
         return x_main, Y
+
+
+def collate_cnn_with_mode(batch):
+    """collate_cnn 的多任务版本：额外堆叠 mode_label（1=H, 0=L, -1=unknown）。"""
+    is_ti = 'x_ped' in batch[0]
+    x_main = torch.stack([item['x_main'] for item in batch])  # (B, 2, L)
+    Y = torch.stack([item['Y'] for item in batch])            # (B, L)
+    mode_label = torch.tensor([item.get('mode_label', -1) for item in batch],
+                              dtype=torch.long)
+
+    if is_ti:
+        x_ped = torch.stack([item['x_ped'] for item in batch])
+        return x_main, x_ped, Y, mode_label
+    else:
+        return x_main, Y, mode_label
 
 
 # ===========================================================================

@@ -1,0 +1,110 @@
+% ======================================================================
+% 硕士学位论文主文档 thesis_main.tex
+% 标题（拟）：基于深度算子网络的 EAST 等离子体剖面拟合及其下游应用验证
+% 整合状态：v0.1（2026-12-19）——六章已合并、参考文献已统一、交叉引用有效
+% 待办：按学校模板替换扉页/摘要格式；正文扩写至 3.9 万字（现约 1.2 万）
+% ======================================================================
+\documentclass[a4paper,12pt]{ctexrep}
+\usepackage{amsmath,amssymb,graphicx,booktabs,multirow}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[colorlinks=true]{hyperref}
+\sloppy
+
+% ---- 扉页（按学校模板替换）----
+\title{基于深度算子网络的 EAST 等离子体剖面拟合\\及其下游应用验证}
+\author{（作者姓名）}
+\date{2027 年 5 月}
+
+\begin{document}
+
+\maketitle
+
+% ---- 中文摘要（占位，按学校模板填写）----
+\begin{abstract}
+EAST 装置每个实验季积累数千炮放电，剖面数据是输运分析、平衡重建与电流驱动计算的基础输入，而传统剖面拟合流程依赖人工参与，难以扩展到批量预处理场景。本文以经过长期验证的 mtanh 参考拟合器为监督目标，构建基于深度算子网络（DeepONet）的等离子体剖面拟合方法，并将其验证推进到下游物理应用层面。
+
+方法上，以 161 炮实测数据构建 4001 样本训练集（含 V4 真实 H 模数据补充），训练四种 DeepONet 变体（ProfileNet、LSTM、Transformer、CNN-DeepONet）与一种纯卷积对照网络（CNN-1D）；物理约束损失以区域加权均方误差为主体、辅以对数/单调/磁轴/平滑四项软约束，后处理链给出严格单调的部署剖面。评价上，在 7 炮 33 时间点留出测试集上，所选模型的平均绝对误差为 $T_e$ 0.337 keV、$n_e$ $0.056\times10^{19}$ m$^{-3}$、$T_i$ 0.070 keV，组合推理低于 50 ms；逐项消融揭示辅助损失项的架构依赖性与非叠加响应；基函数频谱、编码器--采样匹配规律与潜表示可解释性构成方法学分析闭环。
+
+下游验证上，在 13 炮 24 个 LHW 注入时间点上，CNN-1D 的总驱动电流系统性低估 26.5\%（96\% 的点为负），而剖面层精度最优者恰是它——"拟合精度最优不等于下游物理最优"，选型判据应加入下游敏感性；集成分散度与蒙特卡洛 Dropout 双轴线量化给出分层不确定度预算（$T_e$ 相对带宽约 20--40\% 且边缘加权、沉积散布约 $\pm20$ 个百分点）；回归潜表示中的模式签名以十头集成实现 AUC 0.893 的约束模式判别（固定检查点口径），为批量流程增添自动模式标注能力。
+
+\textbf{关键词}：EAST；剖面拟合；深度算子网络；物理约束损失；下游验证；不确定度量化
+\end{abstract}
+
+% ---- 英文摘要（占位）----
+\begin{abstract}
+\textbf{(Abstract)}
+This thesis develops a DeepONet-based plasma profile fitting method for EAST batch data preprocessing, supervised by the validated mtanh reference fitter, and extends its verification to downstream physics applications. Trained on a 4001-sample dataset from 161 discharges, four DeepONet variants (ProfileNet, LSTM, Transformer, CNN-DeepONet) and one pure-convolutional control (CNN-1D) reproduce the reference profiles with MAE of 0.337 keV ($T_e$), $0.056\times10^{19}$ m$^{-3}$ ($n_e$) and 0.070 keV ($T_i$), with combined inference below 50 ms. Physics-constrained losses and ablation experiments reveal architecture-dependent, non-additive responses of the auxiliary terms. Downstream, LHW deposition calculations over 24 injection points from 13 shots expose a systematic $-26.5\%$ driven-current underestimate of CNN-1D---the profile-level optimum---establishing that profile-level accuracy does not imply downstream optimality. Ensemble dispersion and Monte Carlo Dropout quantify a layered uncertainty budget ($T_e$ 20--40\%, edge-weighted; $\pm20$ percentage points in deposition). Mode signatures in the latent representation yield an AUC of 0.893 for confinement-mode classification at negligible extra cost.
+
+\textbf{Keywords}: EAST; profile fitting; deep operator network; physics-constrained loss; downstream validation; uncertainty quantification
+\end{abstract}
+
+\tableofcontents
+
+\input{ch01_intro}
+\input{ch02_data}
+\input{ch03_model}
+\input{ch04_eval}
+\input{ch05_downstream}
+\input{ch06_conclusion}
+
+% ======================================================================
+% 参考文献（六章合并；编号顺序 = 首次出现顺序）
+% ======================================================================
+\begin{thebibliography}{99}
+\bibitem{wan2017} Wan B N, Liang Y F, Gong X Z, Li J G \textit{et al} 2017 Overview of EAST experiments on the development of high-performance steady-state scenario \textit{Nucl. Fusion} \textbf{57} 102019
+\bibitem{zang2011} Zang Q \textit{et al} 2011 Upgraded multipulse laser and multipoint Thomson scattering diagnostics on EAST \textit{Rev. Sci. Instrum.} \textbf{82} 063502
+\bibitem{zhu2024} Zhu Y X, Zang Q, Chu W \textit{et al} 2024 Preliminary results and analysis of a tangential TV Thomson scattering diagnostic system on EAST \textit{Fusion Eng. Des.} \textbf{208} 114696
+\bibitem{zhang2014} Zhang S B, Gao X, Ling B L \textit{et al} 2014 Density profile and fluctuation measurements by microwave reflectometry on EAST \textit{Plasma Sci. Technol.} \textbf{16} 311
+\bibitem{wang2011} Wang F D, Shi Y J, Zhang W \textit{et al} 2011 Spatially resolved measurements of temperature and rotation velocity from the tangential imaging X-ray crystal spectrometer on the EAST tokamak \textit{J. Korean Phys. Soc.} \textbf{59} 2734
+\bibitem{stjohn1996} St.~John H, Taylor T S, Lin-Liu Y R and Turnbull A D 1996 Transport simulation of negative magnetic shear discharges \textit{Plasma Physics and Controlled Nuclear Fusion Research 1994} vol.\ 3 (Vienna: IAEA) pp.\ 603--614
+\bibitem{pankin2025} Pankin A Y, Breslau J, Gorelenkova M \textit{et al} 2025 TRANSP integrated modeling code for interpretive and predictive analysis of tokamak plasmas \textit{Comput. Phys. Commun.} \textbf{312} 109611
+\bibitem{groebner2001} Groebner R J, Baker D R, Burrell K H \textit{et al} 2001 Progress in quantifying the edge physics of the H mode regime in DIII-D \textit{Nucl. Fusion} \textbf{41} 1789
+\bibitem{wang2016} Wang T, Zang Q, Han X, Xiao S, Hu A and Zhao J 2016 The research of EAST pedestal structure and preliminary application \textit{Plasma Sci. Technol.} \textbf{18} 967
+\bibitem{wei2026} Wei D, Wen F, Li G, Wu X, Zhou W \textit{et al} 2026 Rapid processing of experimental data for key plasma profiles on EAST tokamak \textit{AIP Adv.} \textbf{16} 085007
+\bibitem{chilenski2015} Chilenski M A, Greenwald M, Marzouk Y, Howard N T, White A E \textit{et al} 2015 Improved profile fitting and quantification of uncertainty in experimental measurements of impurity transport coefficients using Gaussian process regression \textit{Nucl. Fusion} \textbf{55} 023012
+\bibitem{michoski2024} Michoski C, Oliver T A, Hatch D R, Diallo A \textit{et al} 2024 A Gaussian process guide for signal regression in magnetic fusion \textit{Nucl. Fusion} \textbf{64} 035001
+\bibitem{liu2024} Liu Z, Huang Y, Wu M, Luo Z \textit{et al} 2024 Plasma electron density profile tomography for EAST based on integrated data analysis \textit{Nucl. Fusion} \textbf{64} 126006
+\bibitem{jalalvand2025} Jalalvand A, Kim S, Seo J, Hu Q \textit{et al} 2025 Multimodal super-resolution: discovering hidden physics and its application to fusion plasmas \textit{Nat. Commun.} \textbf{16} 8506
+\bibitem{lan2022} Lan T, Liu H, Ren Q, Zhu X \textit{et al} 2022 Electron density profile reconstruction with convolutional neural networks \textit{Plasma Phys. Control. Fusion} \textbf{64} 124003
+\bibitem{feng2026} Feng Y, Wan C, Huang J, Li G \textit{et al} 2026 Fast end-to-end plasma density profile reconstruction from microwave reflectometer data on EAST \textit{Nucl. Fusion} \textbf{66} 014004
+\bibitem{lu2021} Lu L, Jin P, Pang G, Zhang Z and Karniadakis G E 2021 Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators \textit{Nat. Mach. Intell.} \textbf{3} 218
+\bibitem{wang2021} Wang S, Wang H and Perdikaris P 2021 Learning the solution operator of parametric partial differential equations with physics-informed DeepONets \textit{Sci. Adv.} \textbf{7} eabi8605
+\bibitem{karniadakis2021} Karniadakis G E, Kevrekidis I G, Lu L, Perdikaris P, Wang S and Yang L 2021 Physics-informed machine learning \textit{Nat. Rev. Phys.} \textbf{3} 422
+\bibitem{lao1985} Lao L L, St.~John H, Stambaugh R D, Kellman A G and Pfeiffer W 1985 Reconstruction of current profile parameters and plasma shapes in tokamaks \textit{Nucl. Fusion} \textbf{25} 1611
+\bibitem{iter1999} ITER Physics Expert Groups on Confinement and Transport and Confinement Modelling and Database and ITER Physics Basis Editors 1999 Chapter 2: Plasma confinement and transport \textit{Nucl. Fusion} \textbf{39} 2175
+\bibitem{qi2017} Qi C R, Su H, Mo K and Guibas L J 2017 PointNet: Deep learning on point sets for 3D classification and segmentation \textit{Proc. IEEE Conf. on Computer Vision and Pattern Recognition} (Honolulu, HI) pp.\ 77--85
+\bibitem{hochreiter1997} Hochreiter S and Schmidhuber J 1997 Long short-term memory \textit{Neural Comput.} \textbf{9} 1735--1780
+\bibitem{schuster1997} Schuster M and Paliwal K K 1997 Bidirectional recurrent neural networks \textit{IEEE Trans. Signal Process.} \textbf{45} 2673--2681
+\bibitem{vaswani2017} Vaswani A, Shazeer N, Parmar N, Uszkoreit J, Jones L, Gomez A N, Kaiser \L{} and Polosukhin I 2017 Attention is all you need \textit{Adv. Neural Inf. Process. Syst.} \textbf{30} 5998--6008
+\bibitem{he2016} He K, Zhang X, Ren S and Sun J 2016 Deep residual learning for image recognition \textit{Proc. IEEE Conf. on Computer Vision and Pattern Recognition} (Las Vegas, NV) pp.\ 770--778
+\bibitem{elfwing2018} Elfwing S, Uchibe E and Doya K 2018 Sigmoid-weighted linear units for neural network function approximation in reinforcement learning \textit{Neural Netw.} \textbf{107} 3--11
+\bibitem{dugas2000} Dugas C, Bengio Y, B\'elisle F, Nadeau C and Garcia R 2000 Incorporating second-order functional knowledge for better option pricing \textit{Adv. Neural Inf. Process. Syst.} \textbf{13}
+\bibitem{loshchilov2019} Loshchilov I and Hutter F 2019 Decoupled weight decay regularization \textit{7th International Conference on Learning Representations} (New Orleans, LA)
+\bibitem{loshchilov2017} Loshchilov I and Hutter F 2017 SGDR: Stochastic gradient descent with warm restarts \textit{5th International Conference on Learning Representations} (Toulon, France)
+\bibitem{fritsch1984} Fritsch F N and Butland J 1984 A method for constructing local monotone piecewise cubic interpolants \textit{SIAM J. Sci. Stat. Comput.} \textbf{5} 300--304
+\bibitem{wilcoxon1945} Wilcoxon F 1945 Individual comparisons by ranking methods \textit{Biometrics Bull.} \textbf{1} 80--83
+\bibitem{cooley1965} Cooley J W and Tukey J W 1965 An algorithm for the machine calculation of complex Fourier series \textit{Math. Comput.} \textbf{19} 297--301
+\bibitem{deng2025} Deng G-H, Xie P-C, Sun Y-W, Wang H-H, Xu J, Ma Q, Gu S, Sheng H, Yang H and Chen G-T 2025 Automatic identification of tokamak plasma confinement states (L-mode, ELM-free H-mode, and ELMy H-mode) with multi-task learning neural network \textit{Nucl. Fusion} \textbf{65} 076035
+\bibitem{jia2025} Jia Y, Wang H, Hu W, Guo B, Yang Q, Huang Y, Wang Y, Wu K, Luo Z, Zhang R, Zhu J, Yuan Q, Liu Z and Xiao B 2025 Plasma instability events detection and disruption prediction in EAST tokamak via heterogeneous-feature multi-task learning \textit{Proc.\ 30th IAEA Fusion Energy Conf.} (Chengdu, China) preprint, IAEA INIS jxg7b-s8357
+\bibitem{metis2018} Artaud J F, Imbeaux F, Garcia J \textit{et al} 2018 Metis: a fast integrated tokamak modelling tool for scenario design \textit{Nucl. Fusion} \textbf{58} 105001
+\bibitem{lhcd2014} Peysson Y and Decker J 2014 Fast electron bremsstrahlung in axisymmetric magnetic configuration \textit{Phys. Plasmas} \textbf{21} 072505
+\bibitem{onetwo} Pfeiffer W W, Davidson R H, Miller R L and Waltz R E 1980 ONETWO: a computer code for modeling plasma transport in tokamaks \textit{General Atomics Report} GA-A16178
+\bibitem{gal2016} Gal Y and Ghahramani Z 2016 Dropout as a Bayesian approximation: Representing model uncertainty in deep learning \textit{Proc. Mach. Learn. Res.} \textbf{48} 1050--1059
+\end{thebibliography}
+
+% ---- 致谢（占位，按学校模板填写）----
+\chapter*{致谢}
+
+感谢我的导师（姓名）在课题方向把握与论文修改中的悉心指导，感谢（课题组/实验室）各位老师与同学在数据获取、方法讨论与论文写作中的帮助，感谢 EAST 团队提供实验数据与运行支持。本工作受国家磁约束核聚变能发展研究专项（2025YFE03050001）与国家自然科学基金（12135015）资助。感谢家人在研究生阶段的理解与支持。
+
+% ---- 攻读学位期间发表的论文（占位）----
+\chapter*{攻读学位期间发表的论文}
+
+\begin{enumerate}
+\item（作者列表）. [基于深度算子网络的 EAST 等离子体剖面拟合方法]. \textit{Journal of Instrumentation}, 投稿中.
+\item（作者列表）. [EAST 剖面拟合网络潜表示中的约束模式识别]. \textit{Plasma Physics and Controlled Fusion}, 投稿中.
+\end{enumerate}
+
+\end{document}

@@ -178,6 +178,22 @@ class BaseProfileNet(nn.Module):
         self.register_buffer("rho_grid", torch.linspace(0, 1, num_output))
         # 可学习逐通道 Softplus：让模型自适应调整每个 ρ 位置的陡峭度
         self.activation = PerChannelSoftplus(num_output, beta_init=2.0)
+        # 分类头占位：默认 None（不注册为子模块），旧检查点可 strict load；
+        # 多任务训练/评估时显式挂接 ModeHead（见 mode_classifier.py）
+        self.mode_head = None
+
+    def _encode(self, x, mask=None):
+        """散点 → 潜向量 z (B, hidden)。"""
+        return self.encoder(x, mask)
+
+    def _decode(self, z):
+        """潜向量 z → 剖面 y (B, num_output)。"""
+        B = z.shape[0]
+        rho = self.rho_grid.unsqueeze(0).expand(B, -1)  # (B, num_output)
+        basis = self.decoder(rho)                       # (B, num_output, hidden)
+        y = (z.unsqueeze(1) * basis).sum(dim=-1)        # (B, num_output)
+        y = self.activation(y)
+        return y
 
     def forward(self, x, mask=None):
         """
@@ -187,21 +203,25 @@ class BaseProfileNet(nn.Module):
         Returns:
             y: (B, num_output) — 预测的连续剖面，正值（keV 或 1e19 m^-3）
         """
-        B = x.shape[0]
+        z = self._encode(x, mask)
+        return self._decode(z)
 
-        # 1. 集合编码：散点 → 隐向量 z
-        z = self.encoder(x, mask)  # (B, hidden)
+    def forward_with_mode(self, x, mask=None):
+        """多任务前向：返回 (y, logits)。
 
-        # 2. 坐标解码：ρ 网格 → 基函数 b(ρ)
-        rho = self.rho_grid.unsqueeze(0).expand(B, -1)  # (B, num_output)
-        basis = self.decoder(rho)  # (B, num_output, hidden)
-
-        # 3. 点积合成：y(ρ) = z · b(ρ)
-        y = (z.unsqueeze(1) * basis).sum(dim=-1)  # (B, num_output)
-
-        # 4. 可学习 Softplus 正性约束（允许台基区域更陡峭的过渡）
-        y = self.activation(y)
-        return y
+        Args:
+            x, mask: 同 forward
+        Returns:
+            y: (B, num_output) — 剖面预测
+            logits: (B, 1) — L/H 模式分类 logits（需已挂接 mode_head）
+        """
+        if self.mode_head is None:
+            raise RuntimeError(
+                'mode_head 未挂接。请先执行 model.mode_head = ModeHead(model.hidden) '
+                '（见 profile_nn.mode_classifier）。')
+        z = self._encode(x, mask)
+        y = self._decode(z)
+        return y, self.mode_head(z)
 
 
 # ---------------------------------------------------------------------------
@@ -283,6 +303,33 @@ class ProfileNet_Ti(BaseProfileNet):
         y = (z.unsqueeze(1) * basis).sum(dim=-1)
         y = self.activation(y)
         return y
+
+    def _encode(self, x_txcs, mask_txcs, x_ped, mask_ped):
+        """双编码器 → 融合潜向量 z (B, hidden)。"""
+        z_txcs = self.encoder(x_txcs, mask_txcs)
+        z_ped = self.pedestal_encoder(x_ped, mask_ped)
+        return self.fusion(torch.cat([z_txcs, z_ped], dim=-1))
+
+    def _decode(self, z):
+        """潜向量 z → 剖面 y (B, num_output)。"""
+        B = z.shape[0]
+        rho = self.rho_grid.unsqueeze(0).expand(B, -1)
+        basis = self.decoder(rho)
+        y = (z.unsqueeze(1) * basis).sum(dim=-1)
+        return self.activation(y)
+
+    def forward_with_mode(self, x_txcs, mask_txcs, x_ped, mask_ped):
+        """多任务前向（Ti 双输入版）：返回 (y, logits)。
+
+        需已挂接 mode_head（见 mode_classifier.py）。
+        """
+        if self.mode_head is None:
+            raise RuntimeError(
+                'mode_head 未挂接。请先执行 model.mode_head = ModeHead(model.hidden) '
+                '（见 profile_nn.mode_classifier）。')
+        z = self._encode(x_txcs, mask_txcs, x_ped, mask_ped)
+        y = self._decode(z)
+        return y, self.mode_head(z)
 
 
 # ---------------------------------------------------------------------------

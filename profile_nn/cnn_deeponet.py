@@ -109,15 +109,30 @@ class BaseCNNDeepONet(nn.Module):
         self.hidden = hidden
         self.num_output = num_output
         self.register_buffer("rho_grid", torch.linspace(0, 1, num_output))
+        # 分类头占位（默认 None 不注册，旧检查点可 strict load；见 mode_classifier.py）
+        self.mode_head = None
 
-    def forward(self, x_grid):
-        B = x_grid.shape[0]
-        z = self.encoder(x_grid)  # (B, hidden)
+    def _encode(self, x_grid):
+        return self.encoder(x_grid)  # (B, hidden)
+
+    def _decode(self, z):
+        B = z.shape[0]
         rho = self.rho_grid.unsqueeze(0).expand(B, -1)  # (B, num_output)
         basis = self.decoder(rho)  # (B, num_output, hidden)
         y = (z.unsqueeze(1) * basis).sum(dim=-1)  # (B, num_output)
-        y = F.softplus(y)
-        return y
+        return F.softplus(y)
+
+    def forward(self, x_grid):
+        return self._decode(self._encode(x_grid))
+
+    def forward_with_mode(self, x_grid):
+        """多任务前向：返回 (y, logits)。需已挂接 mode_head。"""
+        if self.mode_head is None:
+            raise RuntimeError(
+                'mode_head 未挂接。请先执行 model.mode_head = ModeHead(model.hidden) '
+                '（见 profile_nn.mode_classifier）。')
+        z = self._encode(x_grid)
+        return self._decode(z), self.mode_head(z)
 
 
 class CNNDeepONet_Te(BaseCNNDeepONet):
@@ -150,16 +165,29 @@ class CNNDeepONet_Ti(BaseCNNDeepONet):
             nn.Linear(hidden, hidden),
         )
 
-    def forward(self, x_main, x_ped):
-        B = x_main.shape[0]
+    def _encode(self, x_main, x_ped):
         z_main = self.encoder(x_main)             # (B, hidden)
         z_ped = self.pedestal_encoder(x_ped)      # (B, hidden)
-        z = self.fusion(torch.cat([z_main, z_ped], dim=-1))  # (B, hidden)
+        return self.fusion(torch.cat([z_main, z_ped], dim=-1))  # (B, hidden)
+
+    def _decode(self, z):
+        B = z.shape[0]
         rho = self.rho_grid.unsqueeze(0).expand(B, -1)
         basis = self.decoder(rho)                 # (B, num_output, hidden)
         y = (z.unsqueeze(1) * basis).sum(dim=-1)
-        y = F.softplus(y)
-        return y
+        return F.softplus(y)
+
+    def forward(self, x_main, x_ped):
+        return self._decode(self._encode(x_main, x_ped))
+
+    def forward_with_mode(self, x_main, x_ped):
+        """多任务前向（Ti 双输入版）：返回 (y, logits)。需已挂接 mode_head。"""
+        if self.mode_head is None:
+            raise RuntimeError(
+                'mode_head 未挂接。请先执行 model.mode_head = ModeHead(model.hidden) '
+                '（见 profile_nn.mode_classifier）。')
+        z = self._encode(x_main, x_ped)
+        return self._decode(z), self.mode_head(z)
 
 
 # ===========================================================================

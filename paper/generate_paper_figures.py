@@ -333,6 +333,13 @@ def fig_hmode_overlay(metas):
                 ax.fill_between(rho_b, lower_b, upper_b, color='gray',
                                 alpha=0.18, linewidth=0, zorder=0.5)
 
+            # === 修改版：台基区标注（仅底纹，字样由图注说明；
+            #             平滑过渡区 0.85–0.9 浅金，纯台基区 0.9–1.0 深金，
+            #             对应 Te 拟合链 smooth_transition(0.85, 0.9)）===
+            # 原始版本（保留参考）：无台基标注
+            ax.axvspan(0.85, 0.9, color='gold', alpha=0.07, linewidth=0, zorder=0)
+            ax.axvspan(0.9, 1.0, color='gold', alpha=0.14, linewidth=0, zorder=0)
+
             # === 修改版：统计实际画出的曲线数，空面板加显式注解
             # （如 156900 无 TXCS → Ti 面板空，需标注而非留白）
             # 原始版本（保留参考）：
@@ -444,6 +451,11 @@ def fig_lmode_overlay(metas):
                 ax.fill_between(rho_b, lower_b, upper_b, color='gray',
                                 alpha=0.18, linewidth=0, zorder=0.5)
 
+            # === 修改版：L 模边缘标注（无台基对照，钢蓝底纹，仅底纹；
+            #             "no pedestal" 字样不入图，由图注说明）===
+            # 原始版本（保留参考）：无标注
+            ax.axvspan(0.85, 1.0, color='steelblue', alpha=0.08, linewidth=0, zorder=0)
+
             # === 修改版：统计实际画出的曲线数，空面板加显式注解
             # （156900 无 TXCS → 其 Ti 面板空，需标注而非留白）
             # 原始版本（保留参考）：
@@ -544,6 +556,24 @@ def fig_pedestal_zoom(metas):
         ax.set_title(f'Shot {shot}  {td}s  H98={h98:.2f}', fontsize=11)
         ax.grid(True, alpha=0.3)
         ax.axvline(x=0.95, color='gray', ls=':', lw=0.8, alpha=0.7)
+        # === 修改版：ρ=0.9 虚线标出台基拟合起点（过渡区 0.85–0.9 终点）===
+        # 原始版本（保留参考）：仅 0.95 虚线
+        ax.axvline(x=0.9, color='#8a6d00', ls='--', lw=1.0, alpha=0.9)
+
+        # === 修改版：台基箭头标注（指向 mtanh 参考在 0.85–0.995 的最大梯度处）===
+        # 原始版本（保留参考）：无箭头标注
+        mx, my = load_profile(shot, td, 'mtanh', 'Te')
+        if mx is not None and my is not None:
+            mask = (mx >= 0.85) & (mx <= 0.995)
+            if mask.sum() > 2:
+                grad = np.abs(np.gradient(my[mask], mx[mask]))
+                k = int(np.nanargmax(grad))
+                x0, y0 = mx[mask][k], my[mask][k]
+                ax.annotate('pedestal', xy=(x0, y0), xytext=(0, 16),
+                            textcoords='offset points', ha='center',
+                            fontsize=10, color='#8a6d00', style='italic',
+                            arrowprops=dict(arrowstyle='->', color='#8a6d00',
+                                            lw=1.2, shrinkA=0, shrinkB=1))
 
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc='lower center', ncol=6, fontsize=10,

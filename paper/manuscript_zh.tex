@@ -1,7 +1,8 @@
 % ===========================================================================
-% 基于 DeepONet 的 EAST 托卡马克等离子体关键参数剖面拟合方法（2026-11-09 按导师第二轮批注优化）
-% 中文阅读检查版 —— 与 manuscript_fed.tex（FED 投稿版）同步；批注优化见 论文计划.md 第二十一节
-% 说明：本文件仅供中文阅读检查；投稿以英文版 manuscript_fed.tex 为准。
+% 基于 DeepONet 的 EAST 托卡马克等离子体剖面拟合方法
+% 中文阅读检查版 —— 与 manuscript_fed.tex（FED 投稿版）同步
+% 2026-11-17 与 JINST 编辑核验版（manuscript_jinst.tex）同步：全文按编辑核验稿修订并翻译
+% 说明：本文件仅供中文阅读检查；投稿以英文版为准。
 % ===========================================================================
 
 \documentclass[a4paper,12pt]{ctexart}
@@ -24,10 +25,10 @@
 \emergencystretch=2em
 
 % ---- Metadata ----
-\title{基于 DeepONet 的 EAST 托卡马克等离子体关键参数剖面拟合方法}
+\title{基于 DeepONet 的 EAST 托卡马克等离子体剖面拟合方法}
 
 \author{%
-胡程一璟$^{1,2,3}$，臧庆$^{3,\ast}$\thanks{通讯作者：臧庆（zangq@ipp.ac.cn）。}，扈嘉辉$^{3}$ \\[4pt]
+胡程一璟$^{1,2,3}$，臧庆$^{3}$\thanks{通讯作者：臧庆（zangq@ipp.ac.cn）。}，扈嘉辉$^{3}$ \\[4pt]
 $^1$ 安徽理工大学，淮南 232001 \\
 $^2$ 合肥综合性国家科学中心能源研究院 \\
 （安徽省能源实验室），合肥 230031 \\
@@ -41,53 +42,47 @@ $^3$ 中国科学院等离子体物理研究所，合肥 230031
 
 \begin{abstract}
 \small
-EAST 托卡马克的汤姆逊散射（TS）诊断在 39 个空间通道上提供电子温度（$T_e$）和密度（$n_e$）的离散测量，反射计（Refl）与 X 射线晶体谱仪（TXCS）分别补充 $n_e$ 与离子温度（$T_i$）测量。将这些离散测量重建为高空间分辨率的剖面，是输运分析、平衡重建等后续托卡马克物理工作的前提。目前广泛使用的改进型双曲正切（mtanh）方法物理动机明确、经验验证充分——其"芯部样条 + 台基 mtanh"的分区参数化贴近剖面真实结构，是公认的拟合标准；但它依赖诊断特定的代码分支与手工调整参数，难以规模化处理 EAST 每年数千炮放电。本文提出一种基于 DeepONet 的神经网络，以 mtanh 拟合剖面为训练标准，将七步 mtanh 流程压缩为单次 14 ms 前向传播，为 EAST 提供可批量化的剖面数据预处理工具。共对比五种架构：ProfileNet、LSTM、Transformer 和 CNN-DeepONet 共享同一 CoordDecoder 主干网络和物理约束损失函数，纯 CNN-1D 作为控制组。在 89 个未见测试剖面（7 炮、33 个时间点）上，覆盖 L 模至强 H 模条件（$T_e = 0.2$--$7.2$ keV），网络相对 mtanh 基线的平均绝对误差为 $T_e = 0.34$--$0.49$ keV、$n_e = 0.06$--$0.08 \times 10^{19}$ m$^{-3}$、$T_i = 0.07$--$0.15$ keV，其中 $T_e$ 作为核心诊断，其拟合精度与效率的提升最为突出。
-
-消融实验表明，移除物理约束（单调性、轴对称边界与光滑性惩罚项及对数空间损失）后，ProfileNet 和 Transformer 在 $T_e$ 测试集上的平均 MAE 分别降低 10.9\% 和 12.1\%，而 CNN-1D 和 LSTM 的 MAE 分别升高 32.5\% 和 18.8\%。分支--主干点积结构将输出限定为光滑基函数的线性组合——对池化和注意力类编码器，光滑性由结构保证而非靠惩罚项；循环分支则仍需显式约束。受控的 CNN-DeepONet 变体（CNN 编码器配共享主干）消解了编码器/解码器混淆：主干解码器将 $T_i$ 误差降低 50\%，但对 $T_e$、$n_e$ 无益。逐剖面拟合的高斯过程回归基线样本内精度更高，但推理成本约为 NN 的 15 倍。没有单一架构在所有诊断上最优；经精度、消融与验收区间对比，本文最终选择 CNN-1D、ProfileNet 与 LSTM 分别作为 $T_e$、$n_e$、$T_i$ 的拟合模型。该流水线以约 5 倍于 mtanh 中位拟合的速度、以统一的确定性时延批量处理放电，处理后的剖面数据可直接供后续输运与平衡分析使用。
+托卡马克输运与平衡分析依赖电子温度 $T_e$、电子密度 $n_e$ 与离子温度 $T_i$ 的径向剖面。在 EAST 等长脉冲装置上，每个实验季积累数千炮放电，人工逐炮拟合剖面成为瓶颈，自动化批量处理是实际必需。剖面必须同时刻画缓变芯部与陡峭边缘台基——台基在高约束（H 模）等离子体中形成，在 L 模中基本消失。本文所用参考拟合器将芯部样条与改进型双曲正切（mtanh）台基相结合；其输入为汤姆逊散射（TS）测量的 $T_e$、$n_e$ 以及弯晶谱仪（TXCS）测量的 $T_i$。由于台基与稀疏、不规则的诊断采样使直接拟合困难，本文训练了四种深度算子网络（DeepONet）变体与一种一维卷积网络（CNN-1D），以复现 mtanh 参考。测试集包含七炮留出 EAST 放电中 33 个时间点的 89 个剖面，选取时覆盖 L 模与 H 模（按约束因子 $H_{98}$ 分组）、芯部 $T_e$ 范围 0.2--7.2 keV。相对 mtanh 参考，平均绝对误差范围为 $T_e$ 0.34--0.49 keV、$n_e$ $(0.056$--$0.077) \times 10^{19}$ m$^{-3}$、$T_i$ 0.070--0.145 keV。带坐标解码器的 CNN-DeepONet 对 $T_i$ 达到 0.072 keV，约为 CNN-1D 误差的一半；CNN-1D 对 $T_e$ 与 $n_e$ 最优。逐一移除四个基于物理的辅助损失项的消融实验，对不同架构与诊断的影响各异。基于完整损失精度，本文选择 CNN-1D（$T_e$）、ProfileNet（$n_e$）与双向长短期记忆网络（$T_i$）；三者的单核组合推理耗时低于 50 ms，使批量处理切实可行，为下游输运与平衡程序提供了预处理工具。
 \end{abstract}
 
-\noindent\textbf{关键词}：EAST 托卡马克，等离子体关键参数剖面拟合，DeepONet，神经网络，物理约束学习
+\noindent\textbf{关键词}：EAST 托卡马克，等离子体剖面拟合，DeepONet，神经网络，等离子体诊断
 
 % ===========================================================================
 % 1. 引言
 % ===========================================================================
 \section{引言}
+\label{sec:intro}
 
-中国科学院等离子体物理研究所（ASIPP）的 EAST（Experimental Advanced Superconducting Tokamak）是全超导托卡马克装置，致力于长脉冲、高性能等离子体运行~\cite{east_overview}。理解动理学剖面的空间结构——电子温度 $T_e(\rho)$、电子密度 $n_e(\rho)$ 和离子温度 $T_i(\rho)$ 随归一化小半径 $\rho$ 的分布——对输运分析和平衡重建至关重要。EAST 的汤姆逊散射（TS）诊断在 39 个空间通道上测量 $T_e$ 和 $n_e$~\cite{east_ts,east_tvts}；反射计（Refl）提供更高空间分辨率的 $n_e$ 测量，X 射线晶体谱仪（TXCS）提供 $T_i$ 测量。这些离散散点需重建为更高空间分辨率的剖面，以满足 ONETWO~\cite{onetwo}、TRANSP 等输运/平衡程序的计算需求。
+EAST 上的输运分析与平衡重建依赖电子温度 $T_e$、电子密度 $n_e$ 与离子温度 $T_i$ 的径向剖面~\cite{r1}。汤姆逊散射（TS）测量 $T_e$ 与 $n_e$~\cite{r2,r3}，本文所用 TS 输入最多含 39 个径向采样点。本文以 TS 提供 $T_e$、弯晶谱仪（TXCS）提供 $T_i$~\cite{r5}，$n_e$ 在推理时由微波反射计提供~\cite{r4}。ONETWO、TRANSP 等输运分析程序在径向网格上使用此类剖面~\cite{r6,r7}，因此离散测量须先由拟合方法组装成剖面。
 
-EAST 上剖面拟合的标准方法是改进型双曲正切（mtanh）函数~\cite{mtanh_groebner}：将剖面划分为芯部样条区（$\rho < 0.85$）和台基 mtanh 区（$\rho > 0.85$），通过平滑过渡连接。该方法物理动机明确、经验验证充分：芯部样条灵活描述芯部缓变结构、台基 tanh 形式贴合陡峭台基，且每炮结果均经专家目视把关，因此被本文用作拟合精度的基准。但实践中存在明显局限。整个流程由七步组成，并针对不同诊断分别实现了六套代码，每一步都依赖手工调整的参数（台基位置、四分位距（IQR）阈值、样条节点等），在异常放电上可能失效；每次拟合都需要人工目视检查；台基区的最小二乘优化对初值敏感。这些问题限制了其对 EAST 每年数千炮放电的可扩展性。
+本文所用的参考拟合器将芯部样条与台基区的改进型双曲正切（mtanh）函数相结合。mtanh 形式已被用于刻画高约束（H 模）放电的台基，包括 EAST 上的应用~\cite{r8,r9}。在本文所考虑的 EAST 实现中，样条描述芯部、mtanh 拟合描述边缘，并在预设边界 $\rho = 0.85$ 附近的平滑过渡区内衔接。该形式背后的物理原因很清楚：样条灵活跟随缓变芯部，tanh 形状刻画陡峭台基；加上对拟合结果的人工专家核验，mtanh 拟合器已成为 EAST 上的标准参考方法——正因如此，本文将其拟合剖面作为精度基准与训练目标。该流程使用诊断特定的清洗阈值、样条节点与台基初值，对每个剖面单独进行非线性拟合，异常拟合的剖面需要人工专家复核。EAST 上的一项相关工作已将分段剖面拟合与自动化输运分析集成~\cite{r10}。但当每个实验季需处理数千炮放电时，这种逐剖面拟合与人工检查仍是瓶颈。
 
-机器学习已进入聚变诊断领域：高斯过程回归用于剖面拟合~\cite{gpr_profiles,gpr_review}，贝叶斯集成数据分析~\cite{ida_east}，神经网络用于 TS 时间超分辨~\cite{diag2diag}，以及基于 CNN 的密度剖面重建~\cite{lan_cnn_east}。深度算子网络（DeepONet）~\cite{deeponet} 是专门学习函数空间之间映射的架构，将算子 $G: u \mapsto G(u)$ 分离为编码输入函数的分支网络和编码输出域的主干网络~\cite{physics_informed_deeponet,pinn_review}。分支-主干形式具有本文始终依赖的一个性质：输出 $\hat{y}(\rho) = \sum b_k \cdot t_k(\rho)$ 恒为光滑基函数的线性组合。非物理振荡被结构性地排除，本文将该架构本身视为剖面拟合的\textit{结构性正则化}。
+机器学习方法为绕过这一瓶颈提供了途径。高斯过程回归（GPR）已被用于磁约束聚变中的剖面拟合与不确定度估计~\cite{r11,r12}。其他工作包括基于贝叶斯集成数据分析的 EAST 密度层析重建、DIII-D 汤姆逊散射的多模态时间超分辨，以及用卷积网络从线积分测量重建 EAST 密度剖面~\cite{r13,r14,r15}。卷积网络还被用于直接从原始微波信号推断 EAST 密度剖面~\cite{r16}。这些工作各自针对特定的输入测量或重建目标；尚无工作尝试在完整诊断集上复现经验证的参考拟合器。
 
-本文提出一种基于 DeepONet 的神经网络，将七步 mtanh 流程替换为单次约 14 ms 前向传播（mtanh 之所以需要七步，源于其分区参数化：芯部样条区与台基 mtanh 区需分别拟合，另有数据清洗、平滑过渡与左边界修正等环节）。共对比五种架构——四种（ProfileNet（SetEncoder）、LSTM、Transformer 和 CNN-DeepONet）共享同一 CoordDecoder 和物理约束损失，纯 CNN-1D 作为不使用分支-主干结构的控制组——从而实现对架构归纳偏置（架构本身对可学习函数的先验偏好）的受控研究。本文贡献包括：（1）据我们所知，首次将 DeepONet 应用于 EAST 等离子体关键参数剖面拟合；（2）五种架构（四种 DeepONet 编码器变体与纯 CNN-1D 对照组）在统一数据与训练条件下的系统对比，结论为不存在处处最优的单一架构、最优编码器取决于诊断的空间采样方式（第 4.2 节）；（3）受控的 CNN-DeepONet 变体消解编码器/解码器混淆，证明共享主干解码器对稀疏诊断（$T_i$）有益、对密集诊断（$T_e$、$n_e$）无益；（4）消融实验——含对每个物理项的逐约束定位——证明分支-主干结构本身即可正则化静态编码器（移除物理约束后略有改善），而序列编码器仍需显式约束；（5）发现反映诊断空间采样固有差异的诊断-架构匹配规律。简言之，本文的方法学创新在于两点：其一，将算子学习结构本身视为内置正则化器；其二，通过共享主干、受控 CNN-DeepONet 变体与统一物理约束损失的实验设计，使上述论断可被检验，而非仅停留在假设层面。在工程意义上，本文提供的是面向 EAST 每年数千炮产出的批量剖面数据预处理工具——mtanh 流程的自动化、确定性替代，其输出可直接供后续输运与平衡程序消费。
+本文将会评估一个有监督的 EAST 参考拟合器替代模型。深度算子网络（DeepONet）用分支网络编码采样输入、用主干网络计算随坐标变化的基函数~\cite{r17}。该架构的物理信息扩展已将控制方程纳入训练~\cite{r18,r19}。本文的任务不使用控制方程，而是以参考拟合器的拟合剖面为训练目标，并通过作用于剖面形状与小值区间的辅助损失项引入物理先验。我们在留出的 EAST 放电上对比了四种共享同一坐标解码器的模型与一种卷积对照模型。两种 CNN 变体共享同一编码器族、仅解码器不同（坐标解码器对卷积解码器），从而可分离出解码器的贡献。如上所述，本工作的工程动机是批量预处理：一个自动化、确定性、毫秒级延迟的剖面生成器可消除逐炮拟合与人工检查的瓶颈，直接服务下游输运与平衡程序。对比涵盖与参考剖面及原始测量的一致性、损失项移除的敏感性以及 CPU 推理耗时；并逐诊断选定一个用于批量应用的模型。
 
 % ===========================================================================
 % 2. 方法
 % ===========================================================================
 \section{方法}
 
-\subsection{问题定义}
-
-给定 $N$ 个离散诊断测量点 $\{(\rho_i, y_i)\}_{i=1}^N$，其中 $\rho_i \in [0, 1]$ 为归一化小半径，$y_i$ 为物理量（$T_e$ 单位 eV、$n_e$ 单位 $10^{19}$ m$^{-3}$、$T_i$ 单位 keV），$N$ 随诊断不同通常在 5 到 39 之间。目标是学习映射 $\mathcal{F}$，输出在 $\rho \in [0, 1]$ 上 201 点均匀网格的光滑剖面 $\hat{y}(\rho)$。
-
-mtanh 方法通过显式参数化流程实现 $\mathcal{F}$：IQR 异常值剔除 $\to$ 芯部样条拟合 $\to$ 台基 mtanh 参数优化 $\to$ 平滑过渡 $\to$ 左边界修正。相比之下，神经网络方法在（散点, 拟合剖面）对的数据集上通过监督学习隐式学习 $\mathcal{F}$。
-
 \subsection{训练数据}
+\label{sec:data}
 
-训练数据取自 2015--2024 年度 161 炮 EAST 放电：对每炮具有可用诊断数据的每个时间点，运行标准 mtanh 流程，生成 201 点拟合剖面作为训练标签。原始诊断散点——不经过四分位距（IQR）异常值剔除——作为神经网络输入。构造散点输入时，无效通道（非有限读数或低于诊断特定有效性阈值的值）被掩码剔除；所有编码器天然接受变长点集，CNN-1D 额外将掩码编码为第二输入通道。
+每个训练样本由一组散点测量与一个参考剖面配对组成。输入由 $N$ 个测量 $(\rho_i, y_i)$ 组成，其中 $\rho$ 为归一化极向磁通的平方根，由 EFIT 磁平衡在各测量通道的 $(R, Z)$ 位置处映射得到，$y_i$ 为被测物理量（$T_e$ 以 eV、$n_e$ 以 $10^{19}$ m$^{-3}$、$T_i$ 以 keV 计）。视诊断与时间点不同，诊断提供约 5--39 个径向采样点。参考拟合器在 $0 \leq \rho \leq 1$ 的均匀网格上生成 201 点目标剖面，各网络在相同网格上估计剖面。开发数据取自 2015--2024 实验季的 161 炮 EAST 放电。模型输入保留 IQR 筛选前的原始测量，无效读数按诊断特定规则掩码；训练所用 $n_e$ 样本在 TS 密度通道可用时取自 TS，反射计作为兜底来源。CNN-1D 在输入网格化后使用单独的掩码通道。开发数据按 70/15/15 比例划分。表~\ref{tab:testset} 所列七炮放电未参与训练与验证。
 
-H 模/L 模分类：能量约束因子 $H_{98}$ 从 EAST MDSplus \texttt{energy\_east} 树（$\backslash$H98\_MHD 信号）读取。$H_{98} \geq 0.7$ 的时间点分类为 H 模，$0 < H_{98} < 0.7$ 为 L 模，$H_{98} = 0$ 为未知（数据不可用）。0.7 的阈值位于典型 L 模约束值与标称 H 模水平（$H_{98}(y,2) \approx 1.0$）之间；$H_{98}$ 读数无效的时间点被排除在分模式对比之外。
+本文用能量约束增强因子 $H_{98}$（热能量约束时间与 IPB98(y,2) 定标预测之比~\cite{r20}）对测试时间分组。数值取自 EAST \texttt{energy\_east} MDSplus 树中的 \texttt{\textbackslash H98\_MHD} 信号~\cite{r21}。本分析将 $H_{98} \geq 0.7$ 归入 H 模组、$0 < H_{98} < 0.7$ 归入低约束（L 模）组；缺失读数记录为零的时间归入未知模组，例外情况见表~\ref{tab:testset} 注。EAST 上一项相关工作采用相同阈值~\cite{r10}。此处该阈值仅用于定义评估分组。
 
-保留的测试集：为防止数据泄漏，全部测试数据取自训练所用炮号范围之外的 2024--2025 年度放电，不参与训练或验证；训练/验证划分比例为 70/15/15。测试集包含 7 炮未参与训练的放电（2024 年：156005、156010、156100、156400、156900；2025 年：158100、158500），覆盖 L 模至强 H 模条件（$T_e = 0.2$--$7.2$ keV）。另有若干炮与时间点经核查后被排除，原因如下：156200 的 EFIT 平衡数据仅覆盖至 10.6 s，而其 TS 数据横跨 32--101 s，$\rho$ 映射不可靠；156900 放电末段（7.5--8.5 s）的 mtanh 参考剖面变为非物理；158500 的 3 个时间点（4.0--7.0 s）因 mtanh 参考发散被排除——分别表现为样条拟合外推至 10.3 keV、15 keV 哨兵通道导致芯部为负、TXCS 的 $\rho$ 映射塌缩。测试集概况见表~\ref{tab:testset}。
+留出集包含五炮 2024 年放电与两炮 2025 年放电。156200 炮被排除：其 EFIT 磁平衡~\cite{r22} 仅覆盖到 10.6 s，而 TS 测量跨越 32--101 s。156900 炮的 7.5--8.5 s 两个时间点因降功率段参考剖面异常被排除。158500 炮的 4.0--7.0 s 三个时间点被排除：参考拟合外推至 10.3 keV、15 keV 哨兵值导致芯部拟合为负、或 TXCS 径向映射失效。最终数量与覆盖情况见表~\ref{tab:testset}。
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{测试集特征。7 炮（2024 与 2025 年 EAST 实验）均完全排除在训练集外。$T_e$ 范围为该炮各时间点 mtanh 拟合芯部 $T_e$ 的取值范围。}
+\caption{留出测试集。$T_e$ 范围为所列时间点参考芯部温度的范围。对勾表示可用，合计行的数字为各物理量实际使用的剖面数。}
 \label{tab:testset}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{cccccccc}
 \toprule
-\textbf{炮号} & \textbf{时间点数} & \textbf{$T_e$ 范围 (keV)} & \textbf{模式 (H/L/未知)} & \textbf{$H_{98}$ 范围} & \textbf{TS} & \textbf{Refl} & \textbf{TXCS} \\
+\textbf{炮号} & \textbf{时间点数} & \textbf{$T_e$ 范围 (keV)} & \textbf{模式 (H/L/未知)} & \textbf{$H_{98}$ 范围} & \textbf{$T_e$} & \textbf{$n_e$} & \textbf{$T_i$} \\
 \midrule
 156005 & 2 & 2.3--2.4 & 1H / 1L & 0.69--0.96 & \checkmark & \checkmark & \checkmark \\
 156010 & 6 & 0.2--2.0 & 6 未知 & 0.0$^*$ & \checkmark & \checkmark & \checkmark \\
@@ -102,85 +97,70 @@ H 模/L 模分类：能量约束因子 $H_{98}$ 从 EAST MDSplus \texttt{energy\
 \end{tabular}%
 }
 \vspace{4pt}
-\footnotesize{$^*$ 炮号 156010：MDSplus 无 $H_{98}$ 数据（返回 0.0）。$^{\dagger}$ 炮号 156900：$H_{98}$ 信号在 2.53 s 之后缺失，该炮各时间点沿用最后可用值（0.698）进行模式分类（L 模）；该炮无 TXCS（$T_i$）数据。$^{\ddagger}$ 158100/158500（2025 年实验季）：158100 有接近 H/L 阈值（0.73--0.78）的有效 $H_{98}$ 读数；158500 的 \texttt{energy\_east} 树不可用，模式标记为"未知"。$^{\S}$ 这两炮的 Refl/TXCS 数据仅在多数（而非全部）时间点可用；各诊断的样本量见表~\ref{tab:metrics}。}
+\footnotesize{$^*$ 156010 炮的 $H_{98}$ 值在 MDSplus 中缺失，记录为 0.0。$^{\dagger}$ 156900 炮采用最后一个可用 $H_{98}$ 值（2.53 s 时 0.698）向后沿用分组，表中四舍五入为 0.70；该炮无 $T_i$ 数据。$^{\ddagger}$ 2025 年两炮中，158100 的 $H_{98}$ 读数为 0.73--0.78；158500 缺少 \texttt{energy\_east} 树，其约束分组未知。$^{\S}$ 标注炮的 $n_e$ 与 $T_i$ 覆盖不完整。}
 \end{table}
 
 \subsection{模型架构}
 
-五种架构中的四种共享同一 DeepONet 风格解码器，仅在编码器设计上不同（图~\ref{fig:architecture}）；第五种 CNN-1D 使用纯卷积解码器作为控制组。共享的 \textbf{CoordDecoder}（主干网络）是 MLP(1$\to$128$\to$128, SiLU)，将输出坐标 $\rho$ 映射为基函数 $\mathbf{b}(\rho) \in \mathbb{R}^{128}$。最终输出为：
+图~\ref{fig:arch} 给出五种架构。四种变体使用相同的坐标解码器设计（本文称 CoordDecoder），区别仅在分支编码器。解码器为宽度 $1 \to 128 \to 128$ 的多层感知机（MLP），采用 Sigmoid 加权线性单元（SiLU）激活~\cite{r23}。在每个输出坐标 $\rho$ 处，它返回由 128 个基函数组成的向量 $\mathbf{b}(\rho)$。分支返回 128 维潜向量 $\mathbf{z}$。输出为
 \begin{equation}
-\hat{y}(\rho) = \operatorname{Softplus}\left(\mathbf{z} \cdot \mathbf{b}(\rho)\right) = \operatorname{Softplus}\left(\sum_{k=1}^{128} z_k \cdot b_k(\rho)\right)
-\label{eq:dotproduct}
+\hat{y}(\rho) = \operatorname{Softplus}\!\left(\mathbf{z} \cdot \mathbf{b}(\rho)\right) = \operatorname{Softplus}\!\left(\sum_{k=1}^{128} z_k\, b_k(\rho)\right)
+\label{eq:dot}
 \end{equation}
-其中 $\mathbf{z} \in \mathbb{R}^{128}$ 是编码器产生的潜在向量。Softplus 激活函数（$\ln(1 + e^x)$）确保预测物理量的正值性。为简洁起见，下文以编码器名称（ProfileNet、LSTM、Transformer 等）指代对应的 DeepONet 变体；其中"Transformer"指作为分支网络的自注意力编码器变体，而非独立的 Transformer 模型。
+Softplus 定义为 $\ln(1 + \exp(x))$，将分支--主干点积映射为正值~\cite{r24}。点积 $\mathbf{z}\cdot\mathbf{b}(\rho)$ 作为预激活量，经 Softplus 映射为正值，在输出网格上给出光滑剖面。CNN-1D 则用卷积解码器直接在 201 点网格上输出剖面。
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{fig1_architecture.pdf}
-\caption{基于 DeepONet 的剖面拟合架构。四种 DeepONet 编码器变体（分支网络）——集合编码器（ProfileNet）、双向 LSTM（LSTM）、自注意力编码器（Transformer）和 CNN 编码器（CNN-DeepONet）——将离散诊断散点编码为潜在向量 $\mathbf{z}$。共享的 CoordDecoder（主干网络）将输出坐标 $\rho$ 映射为光滑基函数 $\mathbf{b}(\rho)$。点积 $\mathbf{z}\cdot\mathbf{b}(\rho)$ 经 Softplus 激活后产生高分辨率剖面 $\hat{y}(\rho)$。控制组 CNN-1D 使用纯卷积编解码层、不含分支-主干结构，直接输出剖面。$T_i$ 模型采用双编码器设计（TXCS 散点 + $T_e$ 台基）。训练由物理约束损失监督，结合区域加权 MSE 与单调性、边界和光滑性惩罚项。}
-\label{fig:architecture}
+\caption{剖面拟合模型架构。四个 DeepONet 分支编码器各生成潜向量 $\mathbf{z}$；CoordDecoder 在每个输出坐标处提供 $\mathbf{b}(\rho)$。CNN-1D 在固定网格上解码。所有 $T_i$ 模型还使用台基区的 $T_e$ 测量。训练损失见式~(\ref{eq:loss})。PCHIP 为后处理流程中的插值环节。}
+\label{fig:arch}
 \end{figure}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.95\textwidth]{paper_results/figures/fig2_hmode_overlay.png}
-\caption{六种方法（mtanh 基线 + 五种 NN 架构）在三个代表性 H 模时间点上对 $T_e$、$n_e$、$T_i$ 三种诊断的 H 模剖面拟合示例，判读准则见下文。灰色阴影带为数据驱动的验收区间，定义见第~\ref{sec:acceptance}~节。所示时间点为测试集各 H 模炮中最接近 H 模 $H_{98}$ 中位数的点（此处 0.78--0.96，每炮一个），并经过第~\ref{sec:acceptance}~节所述自动质量筛查。}
-\label{fig:hmode}
-\end{figure}
-
-在图~\ref{fig:hmode} 中，好的拟合可以直接判读：剖面应穿过芯部诊断通道、跟踪 $\rho = 0.85$--$1.0$ 处陡峭的台基梯度（H 模物理信息集中之处），保持光滑、正值、单调，并停留在灰色验收区间内。该区间半宽取诊断通道 $|y_{\text{散点}} - y_{\text{mtanh}}|$ 的局部分箱中位数（按 $\rho$ 分箱，下限 0.05 个剖面单位），即诊断相对 mtanh 参考的固有分散度，而非人为设定的容差；正式定义与由此得到的区间内比例见第~\ref{sec:acceptance}~节与表~\ref{tab:band}。这些判读准则分别由表~\ref{tab:metrics} 的 MAE 定量化。CNN-1D 为无 trunk 解码器的对照组，其在稀疏 $T_i$ 面板上相对 CNN-DeepONet 的落后，正是 trunk 解码器贡献的直接证据（见第~\ref{sec:results}~节的对照分析），并非缺陷。
 
 \subsubsection{编码器架构}
 
-\textbf{ProfileNet（67K 参数）}：PointNet 风格的 SetEncoder~\cite{pointnet}，对每个散点独立进行 MLP 处理，经最大池化聚合后投影到 $\mathbf{z}$。该架构具有排列不变性——诊断点的顺序不影响输出。
+\textbf{ProfileNet（67\,000 参数）}：本文的 PointNet 式集合编码器~\cite{r25} 对每个有效测量施加逐点 MLP，用对称最大池化聚合特征并投影到 $\mathbf{z}$。聚合使输出与输入点顺序无关。
 
-\textbf{LSTM（76K 参数）}：单层双向 LSTM~\cite{lstm}（隐藏维度 64）处理按 $\rho$ 排序的散点，前向和后向最终隐藏状态拼接后投影到 $\mathbf{z}$。LSTM 沿 $\rho$ 坐标捕捉径向序列结构。
+\textbf{LSTM（76\,000 参数）}：单层双向长短期记忆（LSTM）编码器，隐藏维度 64，按 $\rho$ 递增顺序处理测量~\cite{r26,r27}。最终前向与后向状态拼接后投影到 $\mathbf{z}$。
 
-\textbf{Transformer（136K 参数）}：两层 TransformerEncoder~\cite{transformer}（4 头自注意力，隐藏维度 64），带可学习位置编码，处理排序后的散点。自注意力允许每个诊断通道直接关注任何其他通道，捕捉全局相关性。
+\textbf{Transformer（136\,000 参数）}：分支为两层 Transformer 编码器，4 个自注意力头，隐藏维度 64，对按径向排序的测量使用可学习位置编码~\cite{r28}。
 
-\textbf{CNN-DeepONet（79K 参数）}：CNN 编码器——Conv1d 主干、3 个 ResidualBlock1D 和全局最大池化——与 CNN-1D 的编码器一致，但经分支-主干点积接入共享 CoordDecoder。该变体用于消解原对比中的混淆：CNN-1D 在编码器和解码器两端都与其他三个模型不同，其较差表现无法单独归因于任一端。将 CNN 编码器与共享主干配对即可隔离解码器的贡献。
+\textbf{CNN-DeepONet（79\,000 参数）}：一维卷积神经网络（CNN）编码器由初始卷积、三个一维残差块与全局最大池化组成。该变体将 CNN 编码器设计与 CoordDecoder 结合。残差连接遵循通用 ResNet 设计~\cite{r29}。
 
-\textbf{CNN-1D（66K 参数，控制组）}：纯 1D ResNet，含 4 个 ResidualBlock1D。\textbf{该架构特意不使用 DeepONet 分支-主干结构。}散点线性插值到 201 点网格，堆叠为 2 通道张量 [values, mask]，经 Conv1d 编解码器和残差连接处理。不使用 BatchNorm。与 CNN-DeepONet 配对，该控制组可隔离分支-主干解码器在其余部分完全相同的 CNN 编码器下的效应。
+\textbf{CNN-1D（66\,000 参数）}：散点输入经线性插值到 201 点网格，作为数值通道与有效性掩码两个通道输入。卷积编码器--解码器共含四个一维残差块，不使用批归一化。CNN-1D 与 CNN-DeepONet 构成解码器不同的两种卷积变体的对比。
 
 \subsubsection{$T_i$ 双编码器}
 
-所有架构的 $T_i$ 变体使用双编码器设计：一个编码器处理 TXCS 散点（主输入），另一个处理 $T_e$ 台基数据（$\rho \geq 0.88$）。两个潜在向量拼接后经 MLP(256$\to$128$\to$128) 融合。该设计对标 mtanh 借用 $T_e$ 台基信息约束 $T_i$ 边缘拟合的实践。
+所有五种 $T_i$ 模型均使用一个编码器处理 TXCS 采样，另一个处理 $\rho \geq 0.88$ 的 $T_e$ 台基测量；宽度 $256 \to 128 \to 128$ 的 MLP 融合两个潜向量。该附加输入对应参考拟合器利用 $T_e$ 台基信息约束 $T_i$ 边缘剖面的做法。EAST 上的分段拟合工作也报告过类似策略~\cite{r10}。
 
 \subsection{物理约束损失函数}
 
-训练目标结合区域加权 MSE 与物理启发的辅助项：
-
+训练目标由区域加权均方误差（MSE）与四个辅助项组成，
 \begin{equation}
-\mathcal{L} = \mathcal{L}_{\text{MSE}} + w_{\log} \mathcal{L}_{\log} + \lambda_1 \mathcal{L}_{\text{mono}} + \lambda_2 \mathcal{L}_{\text{bdy}} + \lambda_3 \mathcal{L}_{\text{smooth}}
+\mathcal{L} = \mathcal{L}_{\text{MSE}} + w_{\log}\mathcal{L}_{\log} + \lambda_1\mathcal{L}_{\text{mono}} + \lambda_2\mathcal{L}_{\text{bdy}} + \lambda_3\mathcal{L}_{\text{smooth}}
 \label{eq:loss}
 \end{equation}
-
-\begin{itemize}
-    \item $\mathcal{L}_{\text{MSE}}$：区域加权 MSE（芯部 $\rho < 0.85$：3$\times$，台基 $\rho \geq 0.85$：25$\times$），优先保证台基区域的重建精度。
-    \item $\mathcal{L}_{\log}$（$w_{\log}=0.1$）：对数空间 MSE，惩罚低值边缘区域中绝对误差虽小但物理意义显著的相对误差。
-    \item $\mathcal{L}_{\text{mono}}$（$\lambda_1=0.05$）：$\operatorname{ReLU}(+d\hat{y}/d\rho)$，仅惩罚正导数，即本应随 $\rho$ 单调递减的剖面中出现的局部非单调抬升。不强求全局单调性，只抑制局部非物理抬升。
-    \item $\mathcal{L}_{\text{bdy}}$（$\lambda_2=0.05$）：在 $\rho < 0.05$ 区域最小化 $|d\hat{y}/d\rho|$，施加磁轴对称条件 $dT/d\rho|_{\rho=0} = 0$。
-    \item $\mathcal{L}_{\text{smooth}}$（$\lambda_3=0.01$）：惩罚大值二阶导数 $|d^2\hat{y}/d\rho^2|$，抑制高频振荡。
-\end{itemize}
-
-惩罚权重（$\lambda_1$、$\lambda_2$、$\lambda_3$、$w_{\log}$）在验证集上经验设定，并在所有架构间保持一致以保证可比性；其影响在消融实验中直接检验（表~\ref{tab:ablation}）——消融实验即逐级关闭某一损失项并观察性能变化，以定位该损失项或架构组件的贡献。
+其中 $\mathcal{L}_{\text{MSE}}$ 对 $\rho < 0.85$ 的平方误差加权 3、对 $\rho \geq 0.85$ 加权 25；对数空间 MSE $\mathcal{L}_{\log}$（$w_{\log} = 0.1$）增大低剖面值处误差的影响；$\mathcal{L}_{\text{mono}}$（$\lambda_1 = 0.05$）惩罚径向梯度的正部 $\max(0, d\hat{y}/d\rho)$；$\mathcal{L}_{\text{bdy}}$（$\lambda_2 = 0.05$）惩罚 $\rho < 0.05$ 的梯度幅值，促使磁轴附近剖面平坦；$\mathcal{L}_{\text{smooth}}$（$\lambda_3 = 0.01$）惩罚二阶径向导数幅值。这些有限权重鼓励指定的形状性质。所有架构使用相同权重，并在验证数据上凭经验选取。
 
 \subsection{训练细节}
 
-所有模型使用 AdamW 优化器（学习率 $10^{-3}$，权重衰减 $10^{-5}$）、余弦退火学习率调度、批次大小 64、最大 500 轮训练和早停机制（耐心值 = 100）。推理后应用 PCHIP（分段三次 Hermite 插值）保形插值，强制严格单调递减和边缘地板值保护。所有报告的指标均在后处理之后的剖面上计算；我们在 $T_e$ 测试点上验证过，PCHIP 步骤对散点拟合 MAE 和相对 mtanh 的 MAE 的影响均小于 0.001 keV，即不会实质改变报告数值。推理时间在 CPU 上测量（10 次预热后对完整推理函数计时 200 次，不含模型加载）；与 mtanh 流程的端到端速度对比见第 3 节。
+模型用 AdamW~\cite{r30} 训练，初始学习率 $10^{-3}$、权重衰减 $10^{-5}$、余弦退火调度~\cite{r31}；批大小 64、最多 500 轮、早停耐心 100 轮。后处理使用分段三次 Hermite 插值多项式（PCHIP）、运行最小值与诊断相关的下界（$T_e$ 0.005 keV、$n_e$ $0.001 \times 10^{19}$ m$^{-3}$、$T_i$ 0.01 keV）。当输入节点值单调时，PCHIP 保持单调性~\cite{r32}。所有误差指标均在后处理后的曲线上计算。对 $T_e$，后处理步骤使相对测量与相对 mtanh 参考的 MAE 变化均小于 0.001 keV。
+
+为第~\ref{sec:time} 节的耗时对比，推理在单 CPU 核上计时：10 次预热后对完整推理函数调用 200 次，不含模型加载时间；mtanh 参考在同一 CPU 上端到端计时。
 
 % ===========================================================================
 % 3. 结果
 % ===========================================================================
-\section{结果}\label{sec:results}
+\section{结果}
+\label{sec:results}
 
 \subsection{总体拟合精度与统计检验}
+\label{sec:overall}
 
-表~\ref{tab:metrics} 展示了五种神经网络架构在所有 33 个测试时间点（89 个独立剖面；445 次 NN 剖面预测）上相对于 mtanh 基线的总体拟合精度。平均绝对误差（MAE）为主要指标。由于绝对误差在不同等离子体模式下不直接可比（H 模测试炮的 $T_e$ 最高达 7.2 keV），平均相对误差（MeanRel\%）按模式在附录（表~\ref{tab:meanrel}）中报告；RMSE 与 MaxAE 的架构排序与 MAE 相同，正文不再列出。
+测试集包含 33 个 $T_e$、29 个 $n_e$ 与 27 个 $T_i$ 剖面。五种模型对每个可用剖面各给出一个预测，共 445 个预测。每个预测的 MAE 为其与对应 mtanh 剖面在输出网格上的平均绝对差；$T_e$ 误差以 keV 报告。表~\ref{tab:metrics} 给出各剖面 MAE 的均值与标准差，图~\ref{fig:boxplot} 显示其分布；表~\ref{tab:meanrel} 按约束分组报告平均相对误差。
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{NN 方法相对 mtanh 基线的拟合精度（MAE $\pm$ 标准差），按诊断和等离子体模式统计。每行最低均值用\textbf{粗体}标出；粗体不代表与相邻值存在统计显著差异（见第 3 节的配对 Wilcoxon 检验）。H 模：14 个时间点；L 模：10 个时间点；全部：33 个时间点（含 9 个未知模式）。$\pm$ 值为该组内各时间点 MAE 的标准差（非测量不确定度）。各诊断的样本量（全部组）：$T_e$ 33、$n_e$ 29、$T_i$ 27，反映 156900/158100/158500 的 Refl/TXCS 覆盖不全。}
+\caption{相对 mtanh 参考的 MAE，按诊断与约束分组。数值为可用时间点上的均值 $\pm$ 标准差。在考虑各诊断覆盖前，H 模、L 模与未知组分别含 14、10、9 个时间点。粗体为各行显示的最低均值。}
 \label{tab:metrics}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{c c | c c c c c}
@@ -192,7 +172,7 @@ H 模/L 模分类：能量约束因子 $H_{98}$ 从 EAST MDSplus \texttt{energy\
     & H     & 0.519$\pm$0.249 & \textbf{0.423$\pm$0.184} & 0.492$\pm$0.299 & 0.562$\pm$0.328 & 0.507$\pm$0.284 \\
     & L     & 0.298$\pm$0.206 & 0.224$\pm$0.125 & 0.205$\pm$0.080 & 0.199$\pm$0.063 & \textbf{0.162$\pm$0.083} \\
 \midrule
-\multirow{3}{*}{$n_e$ ($10^{19}$)}
+\multirow{3}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
     & 全部   & \textbf{0.056$\pm$0.017} & 0.058$\pm$0.018 & 0.063$\pm$0.023 & 0.075$\pm$0.020 & 0.077$\pm$0.017 \\
     & H     & \textbf{0.056$\pm$0.012} & 0.058$\pm$0.020 & 0.060$\pm$0.028 & 0.071$\pm$0.018 & 0.075$\pm$0.014 \\
     & L     & \textbf{0.058$\pm$0.022} & 0.063$\pm$0.017 & 0.068$\pm$0.021 & 0.071$\pm$0.019 & 0.078$\pm$0.021 \\
@@ -206,68 +186,59 @@ H 模/L 模分类：能量约束因子 $H_{98}$ 从 EAST MDSplus \texttt{energy\
 }
 \end{table}
 
-从表~\ref{tab:metrics} 可归纳出以下主要结论：
+CNN-1D 的 $T_e$ 平均 MAE 最低（0.337 keV），其后为 Transformer（0.358 keV）与 LSTM（0.362 keV）。配对 Wilcoxon 符号秩检验~\cite{r33} 在 0.05 水平上未检出这三者间的两两差异。ProfileNet 误差高于这三者（$p < 0.01$），Transformer 低于 CNN-DeepONet（$p = 0.018$）。对 $n_e$，ProfileNet（$0.056 \times 10^{19}$ m$^{-3}$）与 LSTM（$0.058 \times 10^{19}$ m$^{-3}$）接近（$p = 0.16$），两者均低于 CNN-DeepONet（$p < 0.01$）与 Transformer（$p < 0.001$）。对 $T_i$，四种 DeepONet 变体的误差均低于 CNN-1D（$p < 0.001$）。配对检验将时间点视为观测，尽管其中若干来自同一炮放电。本文将 p 值视为探索性结果；未对同一放电内的相关性及多重比较进行校正。
 
-\begin{enumerate}
-    \item \textbf{不存在在所有诊断上均最优的单一架构。}CNN-1D（0.337 keV）、LSTM（0.362 keV）和 Transformer（0.358 keV）在 $T_e$ 上统计不可区分，且 Transformer 显著优于 CNN-DeepONet（0.391 keV，$p=0.018$）；ProfileNet 显著差于前三者（$p<0.01$）。$T_i$ 上 LSTM 的领先（0.070 keV）相对其他 DeepONet 变体不显著（$p>0.2$），但四种 DeepONet 均显著优于 CNN-1D（0.144 keV，$p<0.001$）。$n_e$ 上 ProfileNet（0.056）与 LSTM（0.058）不可区分（$p=0.16$），且均显著优于 CNN-DeepONet（0.075，$p<0.01$）和 Transformer（0.077，$p<0.001$）；CNN-1D（0.063）与 ProfileNet 无显著差异，Transformer 与 CNN-DeepONet 统计相当（$p=0.37$）。由此可见，最优编码器的选择取决于各诊断的空间采样方式（第 4.2 节）。
+对 $T_e$，五种模型在 H 模组的绝对误差（0.423--0.562 keV）均高于 L 模组（0.162--0.298 keV）。相对误差的分布则不同（表~\ref{tab:meanrel}）。特别地，156900 炮低温观测中近零的边缘值使 L 模相对误差对小的绝对差异敏感。
 
-    \item \textbf{L 模 $T_e$ 精度优于 H 模。}H 模 $T_e$ MAE（0.423--0.562 keV）始终高于 L 模 $T_e$ MAE（0.162--0.298 keV）。这是因为 H 模测试集包含芯部温度极高（最高 7.2 keV）且台基陡峭的 156400 炮，放大了 mtanh 与 NN 拟合之间的绝对差异。相对误差方面，H 模（37--51\%）低于 L 模（43--97\%）；L 模 MeanRel\% 被新增的 156900 低 $T_e$ 点（芯部 $T_e$ 0.2--1.1 keV）抬高——其边缘值趋近于零，使相对误差病态（表~\ref{tab:meanrel}）。
+在进入逐诊断分析之前，先固定选型规则：以下各小节的模型选型仅限于完整损失配置。关闭约束与单项目移除的变体是消融诊断工具而非额外候选：在测试集上逐诊断挑选最优变体会损害评估的留出性质，并奖励恰好拟合这七炮放电的配置。固定统一的损失设置使各架构与各诊断在相同的训练条件下可比。
 
-    \item \textbf{CNN-DeepONet 对照组消解了编码器/解码器混淆。}保持 CNN 编码器不变、将 CNN-1D 的纯卷积解码器换为共享 CoordDecoder 主干，$T_i$ 显著改善（0.144 降至 0.072 keV，$-50\%$），而 $T_e$（0.337 升至 0.391 keV）和 $n_e$（0.063 升至 0.075）略有变差。主干恰好帮助数据稀疏之处——5--15 个不规则 TXCS 通道——而对数据密集之处无益。对 TS 和 Refl，数据本身已确定局部形状，卷积解码器足够。因此 CNN-1D 的 $T_i$ 劣势源于其解码器，而非编码器。
-
-    \item \textbf{Transformer 在 L 模中表现突出。}Transformer 取得最低的 L 模 $T_e$ MAE（0.162 keV），并在 $T_i$ 上与 LSTM 统计并列（0.052 vs. 0.046 keV，Wilcoxon $p=1.00$）；其 $T_e$ 领先在当前样本量下不具统计显著性（Wilcoxon $p>0.05$），因此这一发现表明全局自注意力对较平滑、台基不明显的 L 模剖面可能具有真实优势，但尚不能定论。
-\end{enumerate}
-
-为区分真实差异与抽样噪声，我们对每个（诊断, 模式）组内的时间点级 MAE 做了配对 Wilcoxon 符号秩检验。统计上稳健的结论是：（i）$T_e$ 上 ProfileNet 显著差于 LSTM、CNN-1D 和 Transformer（$p<0.01$）；（ii）$T_i$ 上 CNN-1D 显著差于各 DeepONet 变体（$p<0.001$）；（iii）$n_e$ 上 Transformer 显著差于 ProfileNet 与 LSTM（$p<0.001$），但与 CNN-1D（$p=0.05$）、CNN-DeepONet（$p=0.37$）无显著差异；（iv）CNN-DeepONet 主干替换对 $T_i$ 的改善显著（$p<0.001$）。其余排名差异在当前测试集规模下处于抽样噪声范围。
-
-图~\ref{fig:boxplot} 以箱线图展示所有测试时间点的 MAE 分布，证实了表~\ref{tab:metrics} 的趋势。
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{paper_results/figures/fig2_hmode_overlay.png}
+\caption{三种诊断的代表性 H 模剖面。各子图比较测量采样点、mtanh 拟合与五个神经网络拟合。灰色带以 mtanh 剖面为中心，由局部测量残差定义（第~\ref{sec:time} 节）。示例（$H_{98} = 0.78$--$0.96$）取自合格 H 模时间点 $H_{98}$ 中位数附近，并筛查了非有限值、非单调尖峰与大幅偏离区间的情况。平滑过渡区（$\rho = 85\%$--$90\%$）以浅金底纹标出，台基区（$\rho \geq 90\%$）以金色底纹标出。}
+\label{fig:hmode}
+\end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.85\textwidth]{paper_results/figures/fig6_mae_boxplot.png}
-\caption{全部 33 个测试时间点的 MAE 分布（相对 mtanh 基线）。每个箱体显示中位数、四分位数和离群值；标注了均值。}
+\caption{相对 mtanh 的 MAE 分布。各子图分别使用可用的 $T_e$、$n_e$、$T_i$ 测试剖面。箱体显示中位数与四分位数，均值已标注。}
 \label{fig:boxplot}
 \end{figure}
 
-以下按三个物理量分别展开消融实验与效果分析：$T_e$（第 3.2 节）、$n_e$（第 3.3 节）、$T_i$（第 3.4 节）；跨诊断的对比与工程价值见第 3.5--3.6 节。
-
 \subsection{电子温度 $T_e$ 分析}
 
-$T_e$ 是 EAST 剖面拟合的核心对象，本节以 $T_e$ 为主线展开消融实验与效果分析（台基放大、峰值度与验收区间均以 $T_e$ 为重点），后续两节则以 $n_e$、$T_i$ 检验方法的泛化性。
+\subsubsection{辅助损失项消融}
 
-\subsubsection{消融实验：物理约束 vs. 架构}
-
-为解耦物理约束损失函数与架构归纳偏置的贡献，我们开展两级消融实验。此处"物理约束"指第 2.4 节损失函数中的单调性（$\mathcal{L}_{\text{mono}}$）、轴对称边界（$\mathcal{L}_{\text{bdy}}$）与光滑性（$\mathcal{L}_{\text{smooth}}$）三项惩罚项及对数空间损失（$\mathcal{L}_{\log}$）。第一级考察约束总开关的作用：以"无物理约束"配置（四项全部置零，$\lambda_1 = \lambda_2 = \lambda_3 = w_{\log} = 0$）重新训练四种架构，与原始物理约束模型对比，结果见表~\ref{tab:ablation}；第二级逐项关闭单一约束（见下文）。
+本文重训了四种架构，将四个辅助权重全部置零而保留区域加权 MSE（表~\ref{tab:abl_te}），再逐项移除每一损失项并保持其余项为基线权重（表~\ref{tab:abl_pc_te}、图~\ref{fig:abl_pc_te}）。全部移除使 ProfileNet 与 Transformer 的平均 $T_e$ MAE 分别降低 10.9\% 与 12.1\%，使 LSTM 与 CNN-1D 分别升高 18.8\% 与 32.5\%。
 
 \begin{table}[htbp]
 \centering\small
-\caption{消融实验结果（$T_e$ 诊断）：有/无物理约束的 MAE。$\Delta =$（无约束平均 MAE $-$ 有约束平均 MAE）/ 有约束平均 MAE，在 33 个测试时间点上平均。正 $\Delta$ 表示移除约束后精度下降。}
-\label{tab:ablation}
+\caption{完整损失与移除全部四个辅助损失项后的 $T_e$ MAE（keV）。相对变化 $\Delta$ 按 33 个时间点的完整损失均值计算。}
+\label{tab:abl_te}
 \begin{tabular}{lccc}
 \toprule
-\textbf{架构} & \textbf{有物理约束 MAE} & \textbf{无物理约束 MAE} & \textbf{$\Delta$} \\
+\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
 \midrule
-ProfileNet（DeepONet）   & 0.493 & 0.439 & \textbf{$-$10.9\%}（改善） \\
-LSTM（DeepONet）         & 0.362 & 0.430 & \textbf{+18.8\%}（退化） \\
-CNN-1D（无 DeepONet）    & 0.337 & 0.446 & \textbf{+32.5\%}（退化） \\
-Transformer（DeepONet）  & 0.358 & 0.314 & \textbf{$-$12.1\%}（改善） \\
+ProfileNet (DeepONet)   & 0.493 & 0.439 & \textbf{$-$10.9\%}（改善） \\
+LSTM (DeepONet)         & 0.362 & 0.430 & \textbf{+18.8\%}（恶化） \\
+CNN-1D (无 DeepONet)    & 0.337 & 0.446 & \textbf{+32.5\%}（恶化） \\
+Transformer (DeepONet)  & 0.358 & 0.314 & \textbf{$-$12.1\%}（改善） \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-消融结果呈现三种行为。基于池化和注意力的 DeepONet 在移除物理约束后略有改善（ProfileNet $-10.9\%$、Transformer $-12.1\%$）——原因是主干基函数子空间已从结构上保证输出光滑，物理惩罚项对它们构成轻微过正则化（惩罚过强、反而损害拟合）；没有分支-主干结构的 CNN-1D 退化最严重（$+32.5\%$）——光滑项是其唯一的抗振荡防线；而共享同一主干的 LSTM 退化 $+18.8\%$——其循环分支可自由选取拟合噪声的大系数组合，仍需显式约束。机理阐释详见第 4.1 节；直接的实际结论是：分支-主干结构对静态编码器已是足够的正则化，而循环编码器仍依赖显式约束。
-
-第二级为逐约束消融：每次仅关闭一个约束、其余三项保持默认权重（表~\ref{tab:ablation_pc}、图~\ref{fig:ablation_pc}）。逐约束结果使上述三种行为的区分更加清晰：（i）LSTM 同时依赖单调性、光滑性与对数项：单独移除任意一项都使其显著退化（分别 $+44\%$、$+44\%$、$+34\%$），而磁轴对称项无关紧要（$-1\%$）；（ii）CNN-1D 几乎只依赖光滑性惩罚（$+32\%$），单独移除其余三项对其无影响或略有改善——没有主干时，光滑项是它唯一的抗振荡防线；（iii）对静态编码器，逐项响应是混合的：ProfileNet 被每一项的单独移除所损害（$+5$--$17\%$）却在全部移除时改善（$-11\%$），而 Transformer 被移除单调性与对数项损害（各 $+12\%$）、边界项影响很小（$+2\%$），移除光滑性时基本不变（$-1\%$），移除全部约束时改善（$-12\%$）——这种非加性相互作用与这些约束项对静态编码器联合过正则化一致。磁轴对称项 $\mathcal{L}_{\text{bdy}}$ 对全部四种架构最不重要（$-9\%$ 至 $+5\%$），与数据和其他惩罚项已能保证 $dT/d\rho|_{\rho=0}\approx 0$ 的事实一致。
+移除光滑性惩罚使 CNN-1D 与 LSTM 的误差分别升高 32\% 与 44\%。对 LSTM，移除单调性或对数空间项亦使误差分别升高 44\% 与 34\%。ProfileNet 在逐项移除时误差升高 5--17\%，但全部移除反而降低其误差。这一非叠加响应表明移除某项的影响取决于保留的项。移除轴对称边界惩罚使四种架构的均值变化在 $-9\%$ 至 $+5\%$ 之间。
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{逐约束消融（$T_e$）：单独移除一个物理项后平均 MAE 相对基准模型的变化（第一行为基准 MAE，单位 keV）。测试时间点与表~\ref{tab:ablation} 相同（33 个）。CNN-DeepONet 与 CNN-1D 共享同一 CNN 编码器，其逐约束行为由 CNN-1D 的结果与主干对照（表~\ref{tab:ablation}）共同刻画，故未单独列出。}
-\label{tab:ablation_pc}
+\caption{$T_e$ 损失消融（33 个时间点）。百分比相对完整损失 MAE（首行数据）计算。}
+\label{tab:abl_pc_te}
 \begin{tabular}{l c c c c}
 \toprule
-\textbf{移除的项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\textbf{移除项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
 \midrule
-基准 MAE (keV) & 0.493 & 0.362 & 0.337 & 0.358 \\
+物理约束开启 MAE (keV) & 0.493 & 0.362 & 0.337 & 0.358 \\
 \midrule
 仅 $\mathcal{L}_{\text{mono}}$   & $+17\%$ & \textbf{$+44\%$} & $-1\%$ & $+12\%$ \\
 仅 $\mathcal{L}_{\text{bdy}}$    & $+5\%$ & $-1\%$ & $-9\%$ & $+2\%$ \\
@@ -281,58 +252,56 @@ Transformer（DeepONet）  & 0.358 & 0.314 & \textbf{$-$12.1\%}（改善） \\
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint.png}
-\caption{逐约束消融（$T_e$）：单独移除一个物理项后相对基准模型的 MAE 变化，按架构分组。零线以下的柱表示改善。}
-\label{fig:ablation_pc}
+\caption{$T_e$ 逐项损失消融。每根柱条为平均 MAE 相对对应模型全辅助项训练的百分比变化，负值表示误差降低。}
+\label{fig:abl_pc_te}
 \end{figure}
 
-\subsubsection{台基区域拟合}
+\subsubsection{台基区拟合}
 
-台基区域（$\rho = 0.85$--$1.0$）因梯度陡峭是 H 模剖面拟合中最具挑战性的部分。图~\ref{fig:pedestal} 在与图~\ref{fig:hmode} 相同的代表性 H 模时间点上展示 $T_e$ 台基区域的聚焦放大，并叠加同口径的验收区间阴影。NN 方法总体良好地跟踪 mtanh 台基形状，但部分架构（特别是 CNN-1D）在 $\rho > 0.95$ 的极边缘区域存在系统性偏差，该处诊断测量稀疏且噪声大。
+除整体误差外，台基区值得细看，因为它承载着陡峭的 H 模梯度。图~\ref{fig:pedestal} 给出图~\ref{fig:hmode} 中 $T_e$ 示例在 $0.85 \leq \rho \leq 1$ 区域的放大。这些示例中模型曲线大体跟随台基区参考。CNN-1D 在外边缘（$\rho > 0.95$）偏离参考，该处所示测量覆盖较少。全剖面指标会掩盖这种局部偏离，因此台基放大图与 MAE 互为补充。
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\textwidth]{paper_results/figures/fig4_pedestal_zoom.png}
-\caption{$T_e$ 台基区域放大图（$\rho = 0.85$--$1.0$），在图~\ref{fig:hmode} 相同的代表性 H 模时间点上展示全部六种方法的对比，并叠加同口径的验收区间阴影。$\rho = 0.95$ 处的竖虚线标记大致分界面位置。}
+\caption{与图~\ref{fig:hmode} 相同 H 模示例的 $T_e$ 台基细节。竖直虚线标出 $\rho = 0.95$。灰色带为与图~\ref{fig:hmode} 相同的残差区间。$\rho = 0.9$ 处虚线为台基拟合起点。箭头标出台基（mtanh 参考最大梯度处）。}
 \label{fig:pedestal}
 \end{figure}
 
-\subsubsection{效果分析}
+\subsubsection{模型选择}
 
-除精度外，$T_e$ 的效果分析覆盖三个方面。其一，H/L 模式对比（图~\ref{fig:hl}）：各架构的 H 模 $T_e$ MAE（0.423--0.562 keV）均高于 L 模（0.162--0.298 keV），但相对误差相反——H 模（37--51\%）低于 L 模（43--97\%），因为 156400 的高芯温放大绝对误差、156900 的低边缘值放大相对误差。其二，台基区域放大（图~\ref{fig:pedestal}）：CNN-1D 在 $\rho>0.95$ 的极边缘存在系统性偏差。其三，芯部峰值度（图~\ref{fig:peakedness}）：$T_e$ 组合的皮尔逊相关系数差异最大（0.37--0.92）。验收区间（表~\ref{tab:band}）中 CNN-1D 与 Transformer 领先（67.4\%/66.9\%）。综合精度、消融与上述效果分析，我们选择 CNN-1D 作为 $T_e$ 的拟合模型：其在全部 33 个时间点上取得最低 MAE（0.337 keV）与最高的验收区间通过率（67.4\%），并保持较高的峰值度保真度（$r=0.88$）。
+$T_e$ 选用 CNN-1D：其在表~\ref{tab:metrics} 中全剖面 MAE 最低（0.337 keV）、平均区间内占比最高（67.4\%，表~\ref{tab:band}）、芯部--边缘比值 Pearson 相关系数 0.88（图~\ref{fig:peakedness}）。Transformer 平均区间内占比 66.9\%、L 模平均 MAE 最低（0.162 keV）；配对检验未确立其单独的 L 模优势。
 
 \subsection{电子密度 $n_e$ 分析}
 
-本节将上述方法推广至电子密度 $n_e$，以检验其在另一诊断上的泛化性；篇幅上从简，仅保留消融实验与效果分析的要点。
-
 \subsubsection{消融实验}
 
-与 $T_e$ 相同，我们对 $n_e$ 开展了两级物理约束消融：四种架构先在"无物理约束"配置（第 3.2.1 节的定义）下重新训练，结果见表~\ref{tab:ablation_ne}；再逐项关闭单一约束（见下文）。与 $T_e$ 形成鲜明对比：$n_e$ 上除 ProfileNet 外，其余三种架构移除全部物理约束后 MAE 均显著下降（LSTM $-30.2\%$、CNN-1D $-26.0\%$、Transformer $-41.0\%$），即物理惩罚项对 $n_e$ 的多数架构构成过正则化。逐约束定位（表~\ref{tab:ablation_pc_ne}、图~\ref{fig:ablation_pc_ne}）进一步给出按架构分化的依赖模式：ProfileNet 与 LSTM 高度依赖轴对称边界项（移除后分别退化 $+100\%$ 与 $+97\%$），这与 $n_e$ 芯部平坦、芯部形状主要由边界条件决定的物理特征一致；CNN-1D 主要依赖对数项（$+52\%$）——其卷积解码器在低值边缘区域需要相对误差约束；Transformer 则在移除对数项（$-35\%$）或光滑项（$-24\%$）后改善，表明这两项对其 $n_e$ 输出过正则化。与 $T_e$ 的三种行为（第 3.2.1 节）相比，$n_e$ 的约束依赖模式完全重构，说明物理约束与架构的匹配是诊断相关的。
+移除四个辅助项使 LSTM、CNN-1D 与 Transformer 的平均 $n_e$ MAE 分别降低 30.2\%、26.0\% 与 41.0\%（表~\ref{tab:abl_ne}）；ProfileNet 的均值升高 7.8\%。表~\ref{tab:abl_pc_ne} 与图~\ref{fig:abl_pc_ne} 的单项目结果显示不同模式：移除轴对称边界项使 ProfileNet 与 LSTM 误差约翻倍（$+100\%$ 与 $+97\%$）；移除对数空间项使 CNN-1D 误差升高 52\%、Transformer 误差降低 35\%。同一损失项可能帮助一种架构而损害另一种，其影响在两种诊断之间甚至可能反向。
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{$n_e$ 消融实验结果：有/无物理约束的 MAE。$\Delta =$（无约束平均 MAE $-$ 有约束平均 MAE）/ 有约束平均 MAE，在 29 个测试时间点上平均。正 $\Delta$ 表示移除约束后精度下降。}
-\label{tab:ablation_ne}
+\caption{完整损失与移除全部四个辅助损失项后的 $n_e$ MAE（$10^{19}$ m$^{-3}$）。$\Delta$ 为相对 29 个时间点完整损失均值的相对变化。}
+\label{tab:abl_ne}
 \begin{tabular}{lccc}
 \toprule
-\textbf{架构} & \textbf{有物理约束 MAE} & \textbf{无物理约束 MAE} & \textbf{$\Delta$} \\
+\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
 \midrule
-ProfileNet（DeepONet）   & 0.056 & 0.060 & \textbf{$+7.8\%$}（退化） \\
-LSTM（DeepONet）         & 0.058 & 0.041 & \textbf{$-30.2\%$}（改善） \\
-CNN-1D（无 DeepONet）    & 0.063 & 0.047 & \textbf{$-26.0\%$}（改善） \\
-Transformer（DeepONet）  & 0.077 & 0.046 & \textbf{$-41.0\%$}（改善） \\
+ProfileNet (DeepONet)   & 0.056 & 0.060 & \textbf{$+7.8\%$}（恶化） \\
+LSTM (DeepONet)         & 0.058 & 0.041 & \textbf{$-30.2\%$}（改善） \\
+CNN-1D (无 DeepONet)    & 0.063 & 0.047 & \textbf{$-26.0\%$}（改善） \\
+Transformer (DeepONet)  & 0.077 & 0.046 & \textbf{$-41.0\%$}（改善） \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{$n_e$ 逐约束消融：单独移除一个物理项后平均 MAE 相对基准模型的变化（第一行为基准 MAE，单位 $10^{19}$ m$^{-3}$）。测试时间点与表~\ref{tab:ablation_ne} 相同（29 个）。}
-\label{tab:ablation_pc_ne}
+\caption{$n_e$ 损失消融（29 个时间点）。百分比相对完整损失 MAE（首行数据，单位 $10^{19}$ m$^{-3}$）计算。}
+\label{tab:abl_pc_ne}
 \begin{tabular}{l c c c c}
 \toprule
-\textbf{移除的项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\textbf{移除项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
 \midrule
-基准 MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
+物理约束开启 MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
 \midrule
 仅 $\mathcal{L}_{\text{mono}}$   & \textbf{$+61\%$} & $-16\%$ & $-10\%$ & $+57\%$ \\
 仅 $\mathcal{L}_{\text{bdy}}$    & \textbf{$+100\%$} & \textbf{$+97\%$} & $-8\%$ & $+12\%$ \\
@@ -346,111 +315,108 @@ Transformer（DeepONet）  & 0.077 & 0.046 & \textbf{$-41.0\%$}（改善） \\
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint_ne.png}
-\caption{$n_e$ 逐约束消融：单独移除一个物理项后相对基准模型的 MAE 变化，按架构分组。零线以下的柱表示改善。}
-\label{fig:ablation_pc_ne}
+\caption{$n_e$ 逐项损失消融。百分比相对对应模型全辅助项训练计算。}
+\label{fig:abl_pc_ne}
 \end{figure}
 
-\subsubsection{效果分析}
+\subsubsection{模型选择}
 
-$n_e$ 的精度排名（表~\ref{tab:metrics}）为 ProfileNet $\approx$ LSTM $>$ CNN-1D $\approx$ Transformer $\approx$ CNN-DeepONet。峰值度上 $n_e$ 组合的皮尔逊相关系数整体最高（0.91--0.97，图~\ref{fig:peakedness}）。验收区间（表~\ref{tab:band}）中 CNN-1D 领先（56.5\%），Transformer 最低（33.6\%）。GPR 对比（表~\ref{tab:gpr}）中 $n_e$ 是 NN 相对差距最小的诊断（GPR 比 mtanh 低 14\%）。综合上述对比，我们选择 ProfileNet 作为 $n_e$ 的拟合模型：其 MAE 最低（0.056 $\times 10^{19}$ m$^{-3}$）、峰值度保真度高（$r=0.91$），且其排列不变集合池化对 Refl 的不规则采样网格最为稳健（第 4.2 节）。
+$n_e$ 选用 ProfileNet：完整训练损失下平均 MAE 最低（$0.056 \times 10^{19}$ m$^{-3}$）、芯部--边缘比值 Pearson 相关系数 0.91。CNN-1D 平均区间内占比最大（56.5\%），ProfileNet 次之（53.1\%）。移除辅助项后的 LSTM 消融达到更低的 MAE（$0.041 \times 10^{19}$ m$^{-3}$）；如第~\ref{sec:overall} 节所述，选型仅限于完整损失配置。
 
 \subsection{离子温度 $T_i$ 分析}
 
-本节将方法推广至离子温度 $T_i$——三种诊断中数据最稀疏的一种，以检验方法在稀疏采样下的泛化性；篇幅上从简。
-
 \subsubsection{消融实验}
 
-$T_i$ 的物理约束消融（表~\ref{tab:ablation_ti}）显示：移除全部约束后 CNN-1D 大幅改善（$-52.2\%$）、ProfileNet 与 LSTM 改善约 12--14\%，而 Transformer 退化 $+27.5\%$。需要强调，$T_i$ 训练样本有限（约 148 个 H 模样本），且表~\ref{tab:metrics} 中 $T_i$ 各架构 MAE 的标准差达均值的一半以上，上述百分比差异中相当部分处于样本噪声范围；因此本文不报告 $T_i$ 的逐约束定位，仅给出物理约束总开关的对比。$T_i$ 部分的分析主线是解码器结构与双编码器设计（第 3.4.2 节），而非损失项的微调。
+$T_i$ 训练数据由约 148 个 H 模样本组成。表~\ref{tab:abl_ti} 给出完整损失与辅助项关闭结果。移除全部四项使 ProfileNet、LSTM 与 CNN-1D 的平均 MAE 分别降低 14.4\%、12.2\% 与 52.2\%，使 Transformer 升高 27.5\%。鉴于训练集较小，可用的对比仅限于四项同时移除。表~\ref{tab:abl_ti} 中的基线值与表~\ref{tab:metrics} 的总体均值不同，其来自本消融对比。
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{$T_i$ 消融实验结果：有/无物理约束的 MAE。$\Delta =$（无约束平均 MAE $-$ 有约束平均 MAE）/ 有约束平均 MAE，在 27 个测试时间点上平均。受样本量限制（约 148 个训练样本），$\Delta$ 的统计噪声较大，仅供趋势参考。}
-\label{tab:ablation_ti}
+\caption{本消融对比中的 $T_i$ MAE（keV，27 个时间点）。$\Delta$ 为相对本消融完整损失均值的相对变化。}
+\label{tab:abl_ti}
 \begin{tabular}{lccc}
 \toprule
-\textbf{架构} & \textbf{有物理约束 MAE} & \textbf{无物理约束 MAE} & \textbf{$\Delta$} \\
+\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
 \midrule
-ProfileNet（DeepONet）   & 0.092 & 0.078 & \textbf{$-14.4\%$}（改善） \\
-LSTM（DeepONet）         & 0.080 & 0.070 & \textbf{$-12.2\%$}（改善） \\
-CNN-1D（无 DeepONet）    & 0.148 & 0.071 & \textbf{$-52.2\%$}（改善） \\
-Transformer（DeepONet）  & 0.082 & 0.104 & \textbf{$+27.5\%$}（退化） \\
+ProfileNet (DeepONet)   & 0.092 & 0.078 & \textbf{$-14.4\%$}（改善） \\
+LSTM (DeepONet)         & 0.080 & 0.070 & \textbf{$-12.2\%$}（改善） \\
+CNN-1D (无 DeepONet)    & 0.148 & 0.071 & \textbf{$-52.2\%$}（改善） \\
+Transformer (DeepONet)  & 0.082 & 0.104 & \textbf{$+27.5\%$}（恶化） \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsubsection{CNN-DeepONet 主干对照与双编码器}
+\subsubsection{解码器对比与双输入}
 
-$T_i$ 的核心发现来自 CNN-DeepONet 对照组：保持 CNN 编码器不变、仅将纯卷积解码器换成共享主干后，$T_i$ MAE 从 0.144 降至 0.072 keV（第 3.1 节结论 3）。主干帮助的恰是 5--15 个不规则 TXCS 通道的稀疏采样场景；配合双编码器设计（TXCS 散点 + $T_e$ 台基，第 2.3 节），稀疏诊断的剖面由"结构光滑 + 台基信息"双重约束，这解释了为何在 $T_i$ 上 DeepONet 变体整体优于无主干的 CNN-1D。
+第二项对比考察两种 CNN 变体。带 CoordDecoder 的 CNN-DeepONet 平均 $T_i$ MAE 为 0.072 keV，而卷积解码的 CNN-1D 为 0.145 keV（表~\ref{tab:metrics}）。输入通常含 5--15 个不规则分布的 TXCS 采样。两个模型均使用 $T_e$ 台基输入，该输入在此对比中相同。该结果是在相同剖面上对两种模型配置的比较；台基输入的贡献需另设对比量化。
 
-\subsubsection{效果分析}
+\subsubsection{模型选择}
 
-$T_i$ 的精度排名为 LSTM $\approx$ CNN-DeepONet $>$ ProfileNet $\approx$ Transformer $\gg$ CNN-1D（表~\ref{tab:metrics}）。验收区间（表~\ref{tab:band}）中 LSTM 与 CNN-DeepONet 并列最高（78.3\%），CNN-1D 最低（46.7\%）。峰值度相关系数 $T_i$ 组合居中（0.52--0.73）。GPR 对比中 $T_i$ 是 GPR 优势最大的诊断（比 mtanh 低 31\%）。综合上述对比，我们选择 LSTM 作为 $T_i$ 的拟合模型：其 MAE 最低（0.070 keV，L 模下 0.046 keV）且验收区间通过率并列最高（78.3\%）。
+$T_i$ 选用 LSTM：完整损失平均 MAE 最低（0.070 keV），且 LSTM 与 CNN-DeepONet 的平均区间内占比相同（78.3\%）。五种模型的 $T_i$ 芯部--边缘比值与参考的相关性为 0.52--0.73。
 
 \subsection{跨诊断对比}
 
-以下三项对比横跨三种诊断：GPR 定位 NN 的精度参照系，H/L 对比检验跨模式鲁棒性，峰值度检验剖面形状保真度；前文各诊断部分已按需引用。
+以下三项对比跨越逐诊断结构：外部拟合基准（GPR）、约束模式分组与形状指标（芯部--边缘比值）。
 
-\subsubsection{与高斯过程回归的对比}
+\subsubsection{与高斯过程回归对比}
 
-高斯过程回归（GPR）是剖面拟合领域成熟的机器学习替代方法，一个自然的问题是 DeepONet 与之相比如何。我们对每个测试时间点用逐剖面 GPR（RBF 核 + 白噪声，超参数按剖面经边际似然优化）直接拟合原始诊断散点，并将其对散点的拟合 MAE 与 mtanh 拟合及存储的 ProfileNet 剖面比较（表~\ref{tab:gpr}）。以 ProfileNet 作为 NN 代表，是因为它与其余 DeepONet 变体共享同一主干结构、最具代表性；表中仅列出 GPR 的拟合耗时，五种 NN 架构的推理耗时均为 14--19 ms（见第 3.6 节）。该对比刻意不对称：GPR 是非参数模型，在它所拟合的同一批点上做样本内评估；而 NN 离线训练用于复现 mtanh 参考，从未见过测试散点——因此"对散点的拟合误差"本就是 GPR 的主场。
+对每个测试剖面，本文用径向基函数（RBF）协方差核与白噪声分量拟合高斯过程~\cite{r11,r12}，超参数在该剖面的测量采样上按边际似然优化。表~\ref{tab:gpr} 在诊断通道位置比较 GPR、mtanh 与存储的 ProfileNet 曲线。GPR 在其拟合所用采样点上评估；ProfileNet 推理时以诊断有效采样为输入，并在独立放电上以 mtanh 曲线离线训练。该分析衡量各自工作流程下的拟合--散点一致性。
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{对散点的拟合 MAE（均值 $\pm$ 标准差，插值到原始诊断通道位置）：逐剖面 RBF 高斯过程回归 vs. mtanh 拟合 vs. 存储的 ProfileNet 剖面。GPR 超参数按剖面优化；拟合时间为 CPU 上每剖面耗时。}
+\caption{测量通道位置的拟合--散点 MAE（均值 $\pm$ 标准差）。GPR 超参数逐剖面拟合。CPU 耗时按每剖面计。}
 \label{tab:gpr}
 \begin{tabular}{l c c c c}
 \toprule
 \textbf{诊断} & \textbf{GPR} & \textbf{mtanh} & \textbf{ProfileNet} & \textbf{GPR 拟合耗时} \\
 \midrule
 $T_e$ (keV)       & 0.562$\pm$0.542 & 0.698$\pm$0.383 & 0.893$\pm$0.445 & $\sim$260 ms \\
-$n_e$ (10$^{19}$) & 0.286$\pm$0.101 & 0.333$\pm$0.114 & 0.437$\pm$0.088 & $\sim$240 ms \\
+$n_e$ ($10^{19}$ m$^{-3}$) & 0.286$\pm$0.101 & 0.333$\pm$0.114 & 0.437$\pm$0.088 & $\sim$240 ms \\
 $T_i$ (keV)    & 0.099$\pm$0.043 & 0.143$\pm$0.078 & 0.160$\pm$0.077 & $\sim$340 ms \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-GPR 在三种诊断上均取得最低的对散点 MAE：$T_e$ 比 mtanh 低 20\%（$p=0.009$）、$n_e$ 低 14\%（$p<0.001$）、$T_i$ 低 31\%（$p<0.001$）。DeepONet 的对散点误差最大，因为这不是它的训练目标——它复现的是 mtanh 参考——且原始散点中含无效高值通道（如 15 keV 哨兵读数），mtanh 流程和 NN 会掩码或剔除它们，而该指标会将其计入。取舍很清晰：GPR 每剖面耗时 240--340 ms（约为 NN 14--19 ms 的 15 倍），复杂度为 $O(N^3)$，需逐剖面优化超参数，且不跨炮传递任何信息；DeepONet 提供统一的 14--19 ms 推理、从 161 炮数据中学习的数据集级先验、无需重新优化即可泛化。对 EAST 的批量处理（每年度数千时间点），NN 的时延和确定性占优；对单个高价值剖面（需要最大化对原始通道的精度、且可由专家检查拟合结果），GPR 仍是更好的工具。
+GPR 对三个量的拟合--散点 MAE 均最低，均值较 mtanh 分别低约 20\%、14\% 与 31\%（$T_e$、$n_e$、$T_i$），$p$ 值为 0.009、$<$0.001 与 $<$0.001。这些为带测量散点的样本内比较。GPR 逐剖面超参数优化约需 240--340 ms；神经网络推理约 14--19 ms。
 
-\subsubsection{H 模 vs. L 模：跨模式鲁棒性}
+\subsubsection{H 模与 L 模对比}
 
-图~\ref{fig:hl} 对比了各诊断-方法组合在 H 模和 L 模下的 MAE。神经网络在两种等离子体模式下表现一致。L 模组包含低 $T_e$ 放电 156900（芯部 $T_e$ 低至 0.2 keV），将对比范围扩展到更冷的 L 模条件；H 模组则新增 2025 年放电 158100（6 个点，$H_{98} = 0.73$--$0.78$，接近 H/L 阈值），其台基较 156400 的强台基情形更温和，拟合也更准确。图~\ref{fig:lmode} 给出对应的 L 模剖面叠加：模型紧密跟踪较平滑的 L 模剖面，与表~\ref{tab:metrics} 中更低的 L 模 MAE 一致。
+图~\ref{fig:hl} 汇总第~\ref{sec:data} 节所定义 H 模与 L 模组的 MAE。L 模组包含 156900 炮的低 $T_e$ 时间点。H 模组包含 158100 炮阈值附近的六个时间点（$H_{98} = 0.73$--$0.78$）与温度更高的 156400 炮（芯部参考 $T_e$ 达 7.2 keV）。图~\ref{fig:lmode} 给出 L 模组示例。
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.90\textwidth]{paper_results/figures/fig7_hl_comparison.png}
-\caption{各诊断和架构的 H 模 vs. L 模 MAE 对比。实心柱为 H 模（$H_{98} \geq 0.7$）；斜线柱为 L 模（$0 < H_{98} < 0.7$）。}
+\caption{各诊断、各网络相对 mtanh 的 MAE，按研究阈值分组。实心柱为 $H_{98} \geq 0.7$，斜纹柱为 $0 < H_{98} < 0.7$。}
 \label{fig:hl}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\textwidth]{paper_results/figures/fig3_lmode_overlay.png}
-\caption{典型 L 模剖面拟合结果：六种方法在三个代表性 L 模时间点上对 $T_e$、$n_e$、$T_i$ 三种诊断的对比，验收区间阴影与图~\ref{fig:hmode} 同口径。}
+\caption{跨 $T_e$、$n_e$、$T_i$ 的代表性 L 模拟合。各子图显示测量、mtanh 与五个神经网络拟合。灰色带定义同图~\ref{fig:hmode}。蓝色底纹标出的边缘区（$\rho \geq 85\%$）呈平滑滚落，无图~\ref{fig:hmode} 中的陡峭台基。}
 \label{fig:lmode}
 \end{figure}
 
-\subsubsection{芯部峰值度}
+\subsubsection{芯部--边缘剖面比值}
 
-芯部-边缘峰值比（峰值度 $= y_{\text{core}} / y_{\text{edge}}$）是输运模型验证的关键参数。图~\ref{fig:peakedness} 展示所有测试时间点上 NN 预测峰值度与 mtanh 参考峰值度的散点图。皮尔逊相关系数因诊断与架构而异（0.37--0.97）：$n_e$ 各架构均较高（0.91--0.97），$T_i$ 居中（0.52--0.73），$T_e$ 差异最大——CNN-1D（0.88）与 Transformer（0.92）较高，而 LSTM（0.37）与 ProfileNet（0.42）较低，说明峰值度保真度并不完全由 MAE 决定。总体而言，多数组合能较忠实地再现相对芯部-边缘峰值结构。
+本文用峰化度（peakedness）指代芯部--边缘比值 $y_{\text{core}}/y_{\text{edge}}$：$y_{\text{core}}$ 为磁轴处网格值（首个网格点，$\rho = 0$），$y_{\text{edge}}$ 为最外 10 个网格点的均值（$\rho \approx 0.95$--$1.0$），边缘均值施加小正数下限以防除零。图~\ref{fig:peakedness} 比较留出时间点上拟合剖面与参考剖面的比值。Pearson $r$ 对 $n_e$ 为 0.91--0.97、对 $T_i$ 为 0.52--0.73、对 $T_e$ 为 0.37--0.92；$T_e$ 的 CNN-1D 与 Transformer 分别给出 0.88 与 0.92。这些相关系数量度预测比值与参考比值共同变化的程度。
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\textwidth]{paper_results/figures/fig5_peakedness_scatter.png}
-\caption{芯部峰值度（$y_{\text{core}} / y_{\text{edge}}$）：NN 预测值 vs. mtanh 参考值。每个点代表一个时间点，颜色按炮号区分。对角线虚线表示完全一致；图中标注了 Pearson $r$ 值。}
+\caption{神经网络预测与 mtanh 参考的芯部--边缘比值。每个点代表一个时间点，颜色区分放电。虚线为等值线，各子图标注 Pearson $r$。}
 \label{fig:peakedness}
 \end{figure}
 
-\subsection{工程价值：速度、自动化与验收准则}\label{sec:acceptance}
+\subsection{推理耗时与拟合筛查}
+\label{sec:time}
 
-推理速度与确定性。五种架构在单核 CPU 上的推理时间均低于约 20 ms（ProfileNet $\sim$15 ms、LSTM $\sim$14 ms、CNN-1D $\sim$16 ms、CNN-DeepONet $\sim$16 ms、Transformer $\sim$19 ms），既适用于离线批量处理，也满足潜在实时应用需求。作为参照，我们在同一 CPU 上对 33 个测试点计时了 mtanh 流程端到端运行时间：每个 $T_e$ 剖面 14--119 ms（中位数 93 ms），$n_e$ 为 42--2320 ms（中位数 76 ms；最小二乘收敛缓慢造成长尾），$T_i$ 为 2.4--4.0 ms（其参数化拟合比 NN 更轻）。因此 NN 比 mtanh 的 $T_e$ 中位拟合快约 5 倍，在 $n_e$ 慢收敛情形下最快可达约 100 倍，而对 $T_i$ 的原始时延反而慢于 mtanh。实际收益并非单纯的速度，而是统一性：一次确定性的 14--19 ms 前向传播，无逐例优化器失败模式、无需人工检查。
+单 CPU 核上测得的逐剖面推理耗时约为：ProfileNet 15 ms、LSTM 14 ms、CNN-1D 16 ms、CNN-DeepONet 16 ms、Transformer 19 ms。mtanh 拟合耗时：$T_e$ 14--119 ms（中位 93 ms）、$n_e$ 42--2320 ms（中位 76 ms）、$T_i$ 2.4--4.0 ms。因此所选 $T_e$ 网络在该基准上约为 $T_e$ 参考拟合中位速度的六倍；所选 $T_i$ 网络比 $T_i$ 参考拟合更慢。三个所选模型的组合推理耗时低于 50 ms。
 
-自动化与鲁棒性。以单次前向传播取代七步流程，消除了主要的规模化瓶颈：目前每次 mtanh 拟合都必须人工目视检查，台基最小二乘优化偶尔失效或收敛到非物理解，需要人工识别排除。NN 流程无需此类检查——其输出在构造上即光滑、正值、经 PCHIP 后单调，即使输入超出训练分布也只会平缓失效而非灾难性失效。无效或缺失的诊断通道由与训练相同的掩码处理，无需修改代码分支；训练流程已完全脚本化，可随新实验数据的积累定期重训。这些性质对 EAST 每年度数千炮的吞吐量至关重要——人工检查正是当前的限速环节。
-
-验收区间准则。为使图~\ref{fig:hmode} 的定性对比获得定量解读，我们引入以 mtanh 参考为中心的数据驱动验收区间：每个时间点的区间半宽取诊断通道 $|y_{\text{散点}} - y_{\text{mtanh}}|$ 的局部分箱中位数（按 $\rho$ 分箱，下限 0.05 个剖面单位），因此区间代表诊断围绕参考的固有分散度，而非任意设定的容差。拟合曲线位于区间之内的部分即视为可接受。表~\ref{tab:band} 报告全部测试点的平均区间内比例。该评价复现了表~\ref{tab:metrics} 的 MAE 排名——CNN-1D 和 Transformer 在 $T_e$ 上领先，LSTM 在 $T_i$ 上领先（与 CNN-DeepONet 并列），Transformer 在 $n_e$ 上仍偏低（区间内 33.6\%）——同时给出可解释、逐剖面适用的验收准则，可在无需人工检查的批量处理中对每一炮自动判定。图~\ref{fig:hmode} 所示的代表性时间点还经过自动质量筛查（非有限值、非单调尖峰、大幅出带偏离），确保图中不出现明显异常的曲线。
+第二个操作性问题是被拟合剖面是否落在产生它的测量散布范围之内。对每个参考剖面，本文定义以 mtanh 曲线为中心的残差验收区间：半宽为 $|y_{\text{scatter}} - y_{\text{mtanh}}|$ 在 20 个均匀 $\rho$ 箱内的中位数（少于两点的箱剔除），插值到输出网格、9 点滑动平均平滑，并施加与剖面单位相关的最小半宽 0.05（$T_e$、$T_i$ 为 keV，$n_e$ 为 $10^{19}$ m$^{-3}$）。预测网格点落入该区间即计为区间内。表~\ref{tab:band} 报告可用测试剖面上的平均区间内占比。这是基于参考与局部测量残差的研究自定义筛查指标。CNN-1D 在 $T_e$、$n_e$ 上区间内占比最高，LSTM 与 CNN-DeepONet 在 $T_i$ 上最高。该指标需要参考拟合，独立生产筛查流程的性能有待检验。
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{验收区间评价：拟合剖面位于散点导出区间（围绕 mtanh 参考，见图~\ref{fig:hmode}）内的平均比例（\% $\pm$ 标准差），统计全部测试时间点。每行最优值用\textbf{粗体}标出。}
+\caption{可用测试剖面上的平均区间内占比（\% $\pm$ 标准差）。粗体为各行显示的最高均值。}
 \label{tab:band}
 \begin{tabular}{l c c c c c}
 \toprule
@@ -468,67 +434,47 @@ $T_i$ & 72.9$\pm$27.0 & \textbf{78.3$\pm$26.0} & 46.7$\pm$18.0 & 78.3$\pm$16.5 &
 % ===========================================================================
 \section{讨论}
 
-\subsection{架构即正则化}
+\subsection{坐标解码器与损失的作用}
 
-表~\ref{tab:ablation} 的消融结果表明，分支-主干结构与物理损失并非可互换的正则化手段。在 DeepONet 中，分支网络只选择系数 $b_k$；输出必须落在主干光滑基函数 $\{t_k(\rho)\}$ 的张成空间内，高频振荡因此被结构性排除——类似高斯过程剖面拟合中的光滑先验~\cite{gpr_profiles,gpr_review}，但无需任何调节参数。对静态编码器（ProfileNet 的最大池化、Transformer 的自注意力），这种结构性光滑本身已足够——移除物理惩罚项甚至略有帮助。相比之下，CNN-1D 的解码器对每个 $\rho_i$ 独立输出，没有显式惩罚时没有任何机制阻止非物理剖面。LSTM 处于中间但信息量丰富的位置：它共享主干、输出天然光滑，但移除惩罚项仍使其退化，因为循环分支可以自由选择拟合噪声的大幅系数组合。主干约束输出的\textit{形式}；物理惩罚项额外约束分支学到的\textit{系数动力学}——而只有部分编码器需要后者。逐约束消融（表~\ref{tab:ablation_pc}）逐项证实了这一分解：光滑性惩罚正是 CNN-1D 解码器不可或缺的，而 LSTM 需要整套形状约束。同一机制也解释了为何主干帮助稀疏诊断（TXCS，5--15 点）而对密集诊断（TS，39 点）无益：通道足够密集时，局部连续性已由数据决定，卷积解码器的局域性足够；通道稀疏时，基函数子空间充当先验，填补通道之间的空隙。当 EAST 数据批量处理、无法逐个人工检查输出时，DeepONet 剖面不会剧烈振荡的保证就是其主要工程优势。
+消融结果背后有两个值得解释的结构因素：解码器与辅助损失项。共享坐标解码器在每个半径处评估一组有限的已学习基函数，分支系数在 Softplus 变换前对基函数加权。该架构在半径上共享信息，并在后处理前产生可微曲线；径向导数幅值亦取决于所学系数。$T_e$ 消融显示辅助惩罚的价值取决于编码器：完整损失改进了 LSTM 与 CNN-1D 的结果，而 ProfileNet 与 Transformer 仅用区域加权损失时 MAE 更低。
 
-\subsection{诊断-架构匹配}
-
-表~\ref{tab:metrics} 显示没有单一架构在三种诊断上均最优。我们将其归因于三种诊断的空间采样方式差异，而非模型容量差异。TS 提供 39 个密集、均匀分布的空间通道，CNN-1D 的局部卷积核天然利用这种局域性。Refl 在不规则、集中于边缘的 $\rho$ 网格上采样 $n_e$，ProfileNet 的排列不变集合池化最为鲁棒。TXCS 仅提供 5--15 个稀疏、不规则分布的点，LSTM 的门控序列建模最稳健。CNN-DeepONet 对照组直接隔离了解码器的贡献：对稀疏 TXCS 数据，将 CNN-1D 的卷积解码器换成共享主干使 $T_i$ MAE 降低 50\%；对密集 TS/Refl 数据主干无改善。密集诊断上的轻微变差表明，主干的 128 个基函数子空间叠加保正 Softplus 输出，会轻微过度平滑密集局部数据本可分辨的陡峭台基特征——这正是同一结构保证在稀疏输入上获益的代价。对 128 个已训练主干基函数的频谱分析定量佐证了这一点：所有基函数的主导波数均低于每单位 $\rho$ 3 个周期（中位数 1；图~\ref{fig:trunk}），即 DeepONet 输出空间无法表示比台基尺度更尖锐的特征——排除振荡的结构性光滑，正是密集数据中尖锐特征被轻微抹平的原因。主干的平滑作用因此对稀疏输入重要，在局部连续性已足够的场合冗余（且有轻微代价）。
+另一视角直接考察已学习的基函数本身。图~\ref{fig:trunk} 显示六个主干基函数及 128 个函数经快速傅里叶变换（FFT）~\cite{r34} 估计的主频分布。每个主峰位于每单位 $\rho$ 3 个周期以内，中位数为 1。这些峰刻画单个基谱最强的位置；基函数带宽、加权和与最终剖面的谱特性未量化。
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.9\textwidth]{paper_results/figures/fig_trunk_spectrum.png}
-\caption{共享 CoordDecoder 的空间频率内容：(a) 六个示例主干基函数 $b_k(\rho)$；(b) 全部 128 个基函数主导波数（FFT 峰值）的直方图。所有基函数的主导波数均 $\leq 3$ 周期/单位 $\rho$（中位数 1），定量刻画了 DeepONet 输出空间的结构性光滑。}
+\caption{CoordDecoder 的空间频率分析。子图 (a) 为六个已学习基函数；子图 (b) 为 128 个函数的 FFT 主峰，中位数为每单位 $\rho$ 1 个周期。}
 \label{fig:trunk}
 \end{figure}
 
-实践建议：部署诊断匹配的集成模型——$T_e$ 用 CNN-1D、$n_e$ 用 ProfileNet、$T_i$ 用 LSTM（组合推理 <50 ms）——在不要求单一通用架构的前提下取得各诊断的最佳精度。
+\subsection{诊断采样与模型选择}
 
-\subsection{局限性与展望}
+完整损失平均 MAE 最优的组合为：TS $T_e$ 用 CNN-1D、$n_e$ 用 ProfileNet、TXCS $T_i$ 用 LSTM。本数据集中 TS 采样相对密集、$n_e$ 通道径向位置不规则、TXCS 输入稀疏。两种 CNN 变体呈现诊断相关差异：CNN-DeepONet 的 $T_i$ 误差较 CNN-1D 低约 50\%，其 $T_e$ MAE 为 0.391 对 0.337 keV、$n_e$ MAE 为 $(0.075$ 对 $0.063) \times 10^{19}$ m$^{-3}$。采样密度是起作用的解释之一，与径向间隔、测量噪声、目标形状及训练覆盖等因素并列。
 
-本文存在以下局限。(1) $T_i$ 训练数据稀疏（约 148 个样本 vs. $T_e$ 约 342 个），源于 2023 年前 TXCS 覆盖有限；双编码器设计部分弥补，但更多数据将改善所有架构。(2) NN 模型以 mtanh 拟合剖面为训练标签。在 $T_e$ 测试点上的概念验证实验表明，直接 scatter-MSE 训练对散点的拟合精度略差于 mtanh 标签训练（平均 MAE 0.919 vs. 0.894 keV），且如预期地更差地复现 mtanh 参考；两种方法相对原始诊断点的 MAE 均比 mtanh 自身拟合（0.698 keV）高 28--32\%。因此 NN 模型应定位为"mtanh 的快速近似"而非替代品。(3) ONETWO 输运验证因 ZFIT 原子物理不兼容性未能完成。(4) 测试炮覆盖 2024--2025 年度（与训练数据间隔 6405 炮），含 10 个 L 模时间点；各炮数据注意事项——156900 无 TXCS、158500 无 $H_{98}$、2025 年新炮 Refl/TXCS 覆盖不全——已记录于表~\ref{tab:testset} 与表~\ref{tab:metrics}，并相应减少了各诊断的样本量。(5) 与 GPR 方法~\cite{gpr_profiles,gpr_review} 不同，当前模型缺乏不确定性量化，可通过 Monte Carlo Dropout 或 Deep Ensemble 方法解决。
+\subsection{局限与展望}
 
-神经算子是聚变等离子体建模中快速发展的方向。Fourier 神经算子已实现多个数量级加速的等离子体代理模型~\cite{fno_plasma}，DeepONet 已应用于平衡重建~\cite{deeponet_equilibrium}，PINN 已用于托卡马克反问题~\cite{pinn_tokamak,pinn_east}，神经网络代理模型已实现实时能力的动理学 EFIT~\cite{nn_efit_surrogate}。结合本文的剖面拟合工作，这些方法共同指向全 ML 驱动的等离子体分析流程。
+训练样本取自 H 模时间点（约 $T_e$ 342、$n_e$ 302、$T_i$ 148 个），因此 L 模与未知模测试剖面评估的是分布外泛化能力。测试集含七炮放电，诊断覆盖在各留出时间点间不均。对 $T_e$，一个以诊断采样而非 mtanh 目标为直接训练目标的探索性模型给出拟合--散点 MAE 0.919 keV，而 mtanh 监督模型为 0.894 keV、mtanh 拟合为 0.698 keV。因此监督任务与主要评估针对的是参考剖面的逼近。对独立测量与下游输运计算的测试将进一步扩展评估。计划中的 ONETWO 验证因所报告的输入兼容问题未能完成。
+
+当前模型提供点估计。预测不确定度可用蒙特卡洛 Dropout 或深度集成~\cite{r35,r36} 研究。相关聚变工作将 Fourier 神经算子用于等离子体代理模型~\cite{r37}、将物理信息神经网络（PINN）用于平衡重建与其他反问题~\cite{r38,r39,r40}、用神经网络代理 kinetic EFIT~\cite{r41}。这些方法覆盖分析链条的其他环节；本文的贡献限于动理学测量剖面的预处理。
 
 % ===========================================================================
 % 5. 结论
 % ===========================================================================
 \section{结论}
 
-本文提出了一种基于 DeepONet 的 EAST 托卡马克等离子体关键参数剖面拟合神经网络框架，以 mtanh 拟合为精度标准、以批量自动化预处理为目标，将传统七步 mtanh 流程替换为单次 14 ms 前向传播。五种架构在 89 个独立测试剖面（7 炮 33 个时间点，445 次 NN 剖面预测）上进行了系统性对比，覆盖 2024--2025 年度 L 模至强 H 模等多种条件（含 9 个模式未知的时间点）：四种共享同一 CoordDecoder 的编码器变体，外加一个不使用分支-主干结构的纯 CNN-1D 控制组。
+本文比较了四种 DeepONet 变体与一种卷积对照模型，用于 EAST 剖面数据的自动化批量预处理，以 mtanh 参考拟合器作为精度基准。模型在七炮留出放电的 33 个时间点、89 个诊断剖面上评估。所选完整损失模型为：$T_e$ CNN-1D、$n_e$ ProfileNet、$T_i$ LSTM，相对参考的平均 MAE 分别为 0.337 keV、$0.056 \times 10^{19}$ m$^{-3}$ 与 0.070 keV；三个模型单 CPU 核组合推理耗时低于 50 ms，使该流程适合作为下游输运与平衡程序的批量预处理环节。
 
-主要发现包括：
+对 $T_i$，CNN-DeepONet 的 MAE 约为 CNN-1D 的一半。损失消融显示辅助形状项与对数项的作用随诊断与模型而异。结果支持对该流程在 EAST 批量预处理中的评估。未来工作将扩充 $T_i$ 与 L 模训练数据、量化预测不确定度、在输运计算中检验剖面并评估向其他装置的迁移。
 
-\begin{enumerate}
-    \item \textbf{拟合精度}（以 $T_e$ 为核心）：$T_e$ 上 NN 方法相对 mtanh 的 MAE 为 0.34--0.49 keV，CNN-1D、LSTM 与 Transformer 并列最优（Transformer 亦显著优于 CNN-DeepONet），且经消融与验收区间分析后选定 CNN-1D；作为泛化验证，$n_e$ 为 0.06--0.08 $\times 10^{19}$ m$^{-3}$（ProfileNet 与 LSTM 最优），$T_i$ 为 0.07--0.15 keV（LSTM 与 CNN-DeepONet 最优、CNN-1D 显著较差）。芯部峰值度相关系数因诊断与架构而异（0.37--0.97，$n_e$ 组合最高）。
-
-    \item \textbf{架构比损失设计更重要}：消融实验表明分支-主干点积结构对静态编码器本身具有正则化作用——移除物理约束后 ProfileNet（$-10.9\%$）和 Transformer（$-12.1\%$）改善，而 CNN-1D（$+32.5\%$）和 LSTM（$+18.8\%$）退化。这对科学机器学习中的架构与损失匹配具有普遍意义。
-
-    \item \textbf{诊断-架构匹配与最终选择}：无单一编码器在所有诊断上最优；经过精度对比、消融实验与验收区间分析，最终确定 CNN-1D 为 $T_e$ 的拟合模型（MAE 0.337 keV，区间内比例 67.4\%）、ProfileNet 为 $n_e$ 的拟合模型（MAE 0.056 $\times 10^{19}$ m$^{-3}$）、LSTM 为 $T_i$ 的拟合模型（MAE 0.070 keV），三者组合推理总时延低于 50 ms，可作为统一流程部署到 EAST 数据处理链。这一选择的依据是各诊断空间采样模式的固有差异（第 4.2 节）。受控的 CNN-DeepONet 变体证实主干解码器的正则化具有诊断特异性：对稀疏 TXCS $T_i$ 改善 50\%，对密集 TS/Refl 诊断无益。
-
-    \item \textbf{工程价值}：NN 流程消除了人工检查与逐例优化器失效，以统一确定性的 14--19 ms 时延运行，通道缺失或无效时平缓降级，并配套数据驱动的验收区间准则（表~\ref{tab:band}）自动标记不可接受的拟合——为无需人工干预地批量处理每年度数千炮放电提供了实用基础。处理后的剖面数据可直接作为输运分析、平衡重建等后续物理工作的输入。
-
-    \item \textbf{定位}：mtanh 因分区参数化贴近剖面物理结构、并经长期人工验证而成为拟合基准；上述五种 NN 架构（以诊断匹配集成方式部署）是其快速、自动化近似，而非精度替代品。其价值在于可操作性：数千炮放电无需人工干预即可处理，代价是相对 mtanh 基准的部分拟合精度损失。
-\end{enumerate}
-
-未来工作将重点关注：(a) 利用 2024--2025 年 EAST 实验数据扩充 $T_i$ 和 L 模训练数据；(b) 解决 ONETWO 输运程序兼容性问题以实现全流程物理验证；(c) 通过集成方法增加不确定性量化；(d) 将诊断匹配集成模型部署到 EAST 自动化数据处理流程；(e) 探索将该框架迁移至具有类似诊断配置的其他托卡马克装置。
-
-% ===========================================================================
-% 致谢
-% ===========================================================================
 \section*{致谢}
 
-作者感谢 EAST 团队提供诊断数据与运行支持。本工作获国家自然科学基金（批准号 12135015）及国家磁约束核聚变能发展研究专项（批准号 2025YFE03050001）资助。
+感谢 EAST 团队提供诊断数据与运行支持。本工作由国家磁约束核聚变能发展研究专项（批准号 2025YFE03050001）与国家自然科学基金（批准号 12135015）资助。
 
-% ===========================================================================
-% 附录
-% ===========================================================================
 \section*{附录：相对误差指标}
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{NN 方法相对 mtanh 基线的平均相对误差（MeanRel\% $\pm$ 标准差），按诊断与等离子体模式统计（H 模：14 个时间点；L 模：10 个时间点）。MeanRel\% 由低值边缘区域（$\rho \to 1$）主导；L 模 $T_e$ 行被 156900 的低 $T_e$ 点抬高，讨论见第~\ref{sec:results}~节。每行最优值用\textbf{粗体}标出。}
+\caption{相对 mtanh 参考的平均相对误差（均值 $\pm$ 标准差，\%），按诊断与约束分组。边缘附近小的参考值会放大相对误差，尤其对 156900 炮的低 $T_e$ 时间点。粗体为各行显示的最低均值。}
 \label{tab:meanrel}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{c c | c c c c c}
@@ -539,7 +485,7 @@ $T_i$ & 72.9$\pm$27.0 & \textbf{78.3$\pm$26.0} & 46.7$\pm$18.0 & 78.3$\pm$16.5 &
     & H     & 48.3$\pm$19.5 & \textbf{37.3$\pm$13.1} & 38.8$\pm$12.6 & 50.7$\pm$18.5 & 46.0$\pm$15.8 \\
     & L     & 97.2$\pm$130.2 & 84.1$\pm$94.8 & \textbf{43.5$\pm$25.3} & 47.6$\pm$34.5 & 47.2$\pm$44.7 \\
 \midrule
-\multirow{2}{*}{$n_e$ ($10^{19}$)}
+\multirow{2}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
     & H     & 3.2$\pm$0.8 & 3.4$\pm$1.3 & \textbf{3.1$\pm$1.4} & 4.1$\pm$1.0 & 4.1$\pm$0.6 \\
     & L     & \textbf{3.5$\pm$1.3} & 3.9$\pm$1.5 & 3.5$\pm$0.9 & 4.0$\pm$1.3 & 4.3$\pm$1.4 \\
 \midrule
@@ -551,92 +497,105 @@ $T_i$ & 72.9$\pm$27.0 & \textbf{78.3$\pm$26.0} & 46.7$\pm$18.0 & 78.3$\pm$16.5 &
 }
 \end{table}
 
-% ===========================================================================
-% 声明（与 FED 投稿版一致）
-% ===========================================================================
 \section*{CRediT 作者贡献声明}
 
-\textbf{胡程一璟}：方法学、软件、形式分析、初稿撰写。\textbf{臧庆}：指导、资源、审阅与修改。\textbf{扈嘉辉}：形式分析、审阅与修改。
+\textbf{胡程一璟}：方法论、软件、形式化分析、撰写——初稿。\textbf{臧庆}：指导、资源、撰写——审阅与编辑。\textbf{扈嘉辉}：形式化分析、撰写——审阅与编辑。
 
 \section*{利益冲突声明}
 
-作者声明不存在可能影响本论文所报告工作的已知竞争性经济利益或个人关系。
+作者声明不存在可能影响本工作报道的已知竞争性财务利益或个人关系。
 
 \section*{数据可用性声明}
 
-支撑本研究结论的数据可向通讯作者合理索取。EAST 实验数据由中国科学院等离子体物理研究所（ASIPP）管理。
+支持本研究发现的数据可向通讯作者合理索取。EAST 实验数据由中国科学院等离子体物理研究所（中国合肥）管理。
 
-\section*{生成式人工智能与 AI 辅助技术使用声明}
+\section*{生成式 AI 与 AI 辅助技术使用声明}
 
-在本文撰写过程中，作者使用了 Claude（Anthropic）辅助起草、语言编辑和提升可读性。使用该工具后，作者已审阅并按要求编辑了内容，并对论文内容承担全部责任。
+作者在稿件准备过程中使用 Claude（Anthropic）辅助起草与语言编辑。作者审阅并编辑了生成材料，并对论文内容负责。
 
-% ===========================================================================
-% 参考文献
-% ===========================================================================
 \begin{thebibliography}{99}
 
-\bibitem{east_overview}
-Wan B N, Liang Y, Gong X, Li J \textit{et al} 2017 Overview of EAST experiments on the development of high-performance steady-state scenario \textit{Nucl. Fusion} \textbf{57} 102019
+\bibitem{r1} Wan B N, Liang Y F, Gong X Z, Li J G \textit{et al} 2017 Overview of EAST experiments on the development of high-performance steady-state scenario \textit{Nucl. Fusion} \textbf{57} 102019
 
-\bibitem{east_ts}
-Zang Q \textit{et al} 2011 Upgraded multipulse laser and multipoint Thomson scattering diagnostics on EAST \textit{Rev. Sci. Instrum.} \textbf{82} 063502
+\bibitem{r2} Zang Q \textit{et al} 2011 Upgraded multipulse laser and multipoint Thomson scattering diagnostics on EAST \textit{Rev. Sci. Instrum.} \textbf{82} 063502
 
-\bibitem{east_tvts}
-Zhu Y X, Zang Q, Chu W \textit{et al} 2024 Preliminary results and analysis of a tangential TV Thomson scattering diagnostic system on EAST \textit{Fusion Eng. Des.} \textbf{208} 114696
+\bibitem{r3} Zhu Y X, Zang Q, Chu W \textit{et al} 2024 Preliminary results and analysis of a tangential TV Thomson scattering diagnostic system on EAST \textit{Fusion Eng. Des.} \textbf{208} 114696
 
-\bibitem{onetwo}
-St John H E \textit{et al} 1994 TRANSP and ONETWO \textit{Proc. 15th Int. Conf. on Plasma Physics and Controlled Nuclear Fusion Research} (Seville, 1994) vol 3 (Vienna: IAEA) p 603
+\bibitem{r4} Zhang S B, Gao X, Ling B L \textit{et al} 2014 Density profile and fluctuation measurements by microwave reflectometry on EAST \textit{Plasma Sci. Technol.} \textbf{16} 311--315
 
-\bibitem{mtanh_groebner}
-Groebner R J, Baker D R, Burrell K H \textit{et al} 2001 Progress in quantifying the edge physics of the H-mode regime in DIII-D \textit{Nucl. Fusion} \textbf{41} 1789
+\bibitem{r5} Wang F D, Shi Y J, Zhang W \textit{et al} 2011 Spatially resolved measurements of temperature and rotation velocity from the tangential imaging X-ray crystal spectrometer on the EAST tokamak \textit{J. Korean Phys. Soc.} \textbf{59} 2734--2738
 
-\bibitem{gpr_profiles}
-Chilenski M A, Greenwald M, Marzouk Y, Howard N T, White A E \textit{et al} 2015 Improved profile fitting and quantification of uncertainty in experimental measurements of impurity transport coefficients using Gaussian process regression \textit{Nucl. Fusion} \textbf{55} 023012
+\bibitem{r6} St.~John H, Taylor T S, Lin-Liu Y R and Turnbull A D 1996 Transport simulation of negative magnetic shear discharges \textit{Plasma Physics and Controlled Nuclear Fusion Research 1994} (Proc.\ 15th Int.\ Conf., Seville, 1994) vol.\ 3 (Vienna: IAEA) pp.\ 603--614
 
-\bibitem{gpr_review}
-Michoski C, Oliver T, Hatch D, Diallo A \textit{et al} 2024 A Gaussian process guide for signal regression in magnetic fusion \textit{Nucl. Fusion} \textbf{64} 035001
+\bibitem{r7} Pankin A Y, Breslau J, Gorelenkova M, Andre R, Grierson B, Sachdev J, Goliyad M and Perumpilly G 2025 TRANSP integrated modeling code for interpretive and predictive analysis of tokamak plasmas \textit{Comput. Phys. Commun.} \textbf{312} 109611
 
-\bibitem{ida_east}
-Liu Z, Huang Y, Wu M, Luo Z \textit{et al} 2024 Plasma electron density profile tomography for EAST based on integrated data analysis \textit{Nucl. Fusion} \textbf{64} 126006
+\bibitem{r8} Groebner R J, Baker D R, Burrell K H \textit{et al} 2001 Progress in quantifying the edge physics of the H mode regime in DIII-D \textit{Nucl. Fusion} \textbf{41} 1789--1802
 
-\bibitem{diag2diag}
-Jalalvand A, Kim S, Seo J, Hu Q \textit{et al} 2025 Multimodal super-resolution: discovering hidden physics and its application to fusion plasmas \textit{Nat. Commun.} \textbf{16} 8506
+\bibitem{r9} Wang T, Zang Q, Han X, Xiao S, Hu A and Zhao J 2016 The research of EAST pedestal structure and preliminary application \textit{Plasma Sci. Technol.} \textbf{18} 967--973
 
-\bibitem{lan_cnn_east}
-Lan T, Liu H, Ren Q, Zhu X \textit{et al} 2022 Electron density profile reconstruction with convolutional neural networks \textit{Plasma Phys. Control. Fusion} \textbf{64} 124003
+\bibitem{r10} Wei D, Wen F, Li G, Wu X, Zhou W \textit{et al} 2026 Rapid processing of experimental data for key plasma profiles on EAST tokamak \textit{AIP Adv.} \textbf{16} 085007
 
-\bibitem{deeponet}
-Lu L, Jin P, Pang G, Zhang Z and Karniadakis G E 2021 Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators \textit{Nat. Mach. Intell.} \textbf{3} 218
+\bibitem{r11} Chilenski M A, Greenwald M, Marzouk Y, Howard N T, White A E \textit{et al} 2015 Improved profile fitting and quantification of uncertainty in experimental measurements of impurity transport coefficients using Gaussian process regression \textit{Nucl. Fusion} \textbf{55} 023012
 
-\bibitem{physics_informed_deeponet}
-Wang S, Wang H and Perdikaris P 2021 Learning the solution operator of parametric partial differential equations with physics-informed DeepONets \textit{Sci. Adv.} \textbf{7} eabi8605
+\bibitem{r12} Michoski C, Oliver T A, Hatch D R, Diallo A \textit{et al} 2024 A Gaussian process guide for signal regression in magnetic fusion \textit{Nucl. Fusion} \textbf{64} 035001
 
-\bibitem{pinn_review}
-Karniadakis G E, Kevrekidis I G, Lu L \textit{et al} 2021 Physics-informed machine learning \textit{Nat. Rev. Phys.} \textbf{3} 422
+\bibitem{r13} Liu Z, Huang Y, Wu M, Luo Z \textit{et al} 2024 Plasma electron density profile tomography for EAST based on integrated data analysis \textit{Nucl. Fusion} \textbf{64} 126006
 
-\bibitem{pointnet}
-Qi C R, Su H, Mo K and Guibas L J 2017 PointNet: deep learning on point sets for 3D classification and segmentation \textit{Proc. IEEE Conf. on Computer Vision and Pattern Recognition} (Honolulu, HI) pp 652--60
+\bibitem{r14} Jalalvand A, Kim S, Seo J, Hu Q \textit{et al} 2025 Multimodal super-resolution: discovering hidden physics and its application to fusion plasmas \textit{Nat. Commun.} \textbf{16} 8506
 
-\bibitem{lstm}
-Hochreiter S and Schmidhuber J 1997 Long short-term memory \textit{Neural Comput.} \textbf{9} 1735
+\bibitem{r15} Lan T, Liu H, Ren Q, Zhu X \textit{et al} 2022 Electron density profile reconstruction with convolutional neural networks \textit{Plasma Phys. Control. Fusion} \textbf{64} 124003
 
-\bibitem{transformer}
-Vaswani A, Shazeer N, Parmar N \textit{et al} 2017 Attention is all you need \textit{Adv. Neural Inf. Process. Syst.} \textbf{30} 5998
+\bibitem{r16} Feng Y, Wan C, Huang J, Li G \textit{et al} 2026 Fast end-to-end plasma density profile reconstruction from microwave reflectometer data on EAST \textit{Nucl. Fusion} \textbf{66} 014004
 
-\bibitem{fno_plasma}
-Gopakumar V, Pamela S, Zanisi L, Li Z \textit{et al} 2024 Plasma surrogate modelling using Fourier neural operators \textit{Nucl. Fusion} \textbf{64} 056025
+\bibitem{r17} Lu L, Jin P, Pang G, Zhang Z and Karniadakis G E 2021 Learning nonlinear operators via DeepONet based on the universal approximation theorem of operators \textit{Nat. Mach. Intell.} \textbf{3} 218--229
 
-\bibitem{deeponet_equilibrium}
-Luo Y H, Zhang Y F, Wang B B \textit{et al} 2025 A physics-informed neural network for real-time, data-efficient plasma equilibrium reconstruction in SUNIST-2 in: \textit{Proc. 30th IAEA Fusion Energy Conf.} 2025
+\bibitem{r18} Wang S, Wang H and Perdikaris P 2021 Learning the solution operator of parametric partial differential equations with physics-informed DeepONets \textit{Sci. Adv.} \textbf{7} eabi8605
 
-\bibitem{pinn_tokamak}
-Rossi R, Gelfusa M, Murari A \textit{et al} 2023 On the potential of physics-informed neural networks to solve inverse problems in tokamaks \textit{Nucl. Fusion} \textbf{63} 126059
+\bibitem{r19} Karniadakis G E, Kevrekidis I G, Lu L, Perdikaris P, Wang S and Yang L 2021 Physics-informed machine learning \textit{Nat. Rev. Phys.} \textbf{3} 422--440
 
-\bibitem{pinn_east}
-Liao W, Luo Z, Huang Y, Wang Y \textit{et al} 2026 EAST plasma equilibrium reconstruction based on weight-adaptive physics-informed neural network \textit{Nucl. Eng. Technol.} \textbf{58} 104297
+\bibitem{r20} ITER Physics Expert Groups on Confinement and Transport and Confinement Modelling and Database and ITER Physics Basis Editors 1999 Chapter 2: Plasma confinement and transport \textit{Nucl. Fusion} \textbf{39} 2175--2249
 
-\bibitem{nn_efit_surrogate}
-Sun X, Ak\c{c}ay C, Bechtel Amara T, Kruger S \textit{et al} 2024 Impact of various DIII-D diagnostics on the accuracy of neural network surrogates for kinetic EFIT reconstructions \textit{Nucl. Fusion} \textbf{64} 086065
+\bibitem{r21} Chen Y, Li S, Wang F and Wang Y 2023 Upgrade of EAST data acquisition system \textit{Fusion Eng. Des.} \textbf{195} 113942
+
+\bibitem{r22} Lao L L, St.~John H, Stambaugh R D, Kellman A G and Pfeiffer W 1985 Reconstruction of current profile parameters and plasma shapes in tokamaks \textit{Nucl. Fusion} \textbf{25} 1611--1622
+
+\bibitem{r23} Elfwing S, Uchibe E and Doya K 2018 Sigmoid-weighted linear units for neural network function approximation in reinforcement learning \textit{Neural Netw.} \textbf{107} 3--11
+
+\bibitem{r24} Dugas C, Bengio Y, B\'elisle F, Nadeau C and Garcia R 2000 Incorporating second-order functional knowledge for better option pricing \textit{Adv. Neural Inf. Process. Syst.} \textbf{13}
+
+\bibitem{r25} Qi C R, Su H, Mo K and Guibas L J 2017 PointNet: Deep learning on point sets for 3D classification and segmentation \textit{Proc. IEEE Conf. on Computer Vision and Pattern Recognition} (Honolulu, HI) pp.\ 77--85
+
+\bibitem{r26} Hochreiter S and Schmidhuber J 1997 Long short-term memory \textit{Neural Comput.} \textbf{9} 1735--1780
+
+\bibitem{r27} Schuster M and Paliwal K K 1997 Bidirectional recurrent neural networks \textit{IEEE Trans. Signal Process.} \textbf{45} 2673--2681
+
+\bibitem{r28} Vaswani A, Shazeer N, Parmar N, Uszkoreit J, Jones L, Gomez A N, Kaiser \L{} and Polosukhin I 2017 Attention is all you need \textit{Adv. Neural Inf. Process. Syst.} \textbf{30} 5998--6008
+
+\bibitem{r29} He K, Zhang X, Ren S and Sun J 2016 Deep residual learning for image recognition \textit{Proc. IEEE Conf. on Computer Vision and Pattern Recognition} (Las Vegas, NV) pp.\ 770--778
+
+\bibitem{r30} Loshchilov I and Hutter F 2019 Decoupled weight decay regularization \textit{7th International Conference on Learning Representations} (New Orleans, LA)
+
+\bibitem{r31} Loshchilov I and Hutter F 2017 SGDR: Stochastic gradient descent with warm restarts \textit{5th International Conference on Learning Representations} (Toulon, France)
+
+\bibitem{r32} Fritsch F N and Butland J 1984 A method for constructing local monotone piecewise cubic interpolants \textit{SIAM J. Sci. Stat. Comput.} \textbf{5} 300--304
+
+\bibitem{r33} Wilcoxon F 1945 Individual comparisons by ranking methods \textit{Biometrics Bull.} \textbf{1} 80--83
+
+\bibitem{r34} Cooley J W and Tukey J W 1965 An algorithm for the machine calculation of complex Fourier series \textit{Math. Comput.} \textbf{19} 297--301
+
+\bibitem{r35} Gal Y and Ghahramani Z 2016 Dropout as a Bayesian approximation: Representing model uncertainty in deep learning \textit{Proc. Mach. Learn. Res.} \textbf{48} 1050--1059
+
+\bibitem{r36} Lakshminarayanan B, Pritzel A and Blundell C 2017 Simple and scalable predictive uncertainty estimation using deep ensembles \textit{Adv. Neural Inf. Process. Syst.} \textbf{30} 6402--6413
+
+\bibitem{r37} Gopakumar V, Pamela S, Zanisi L, Li Z \textit{et al} 2024 Plasma surrogate modelling using Fourier neural operators \textit{Nucl. Fusion} \textbf{64} 056025
+
+\bibitem{r38} Luo Y, Jiang B, Ma L, Zhang Y, Wang S, Wang B and Tan Y 2025 A physics-informed neural network for real-time, data-efficient plasma equilibrium reconstruction in SUNIST-2 \textit{30th IAEA Fusion Energy Conference} (Chengdu, China) contribution 3153 (conference preprint)
+
+\bibitem{r39} Rossi R, Gelfusa M and Murari A (on behalf of JET contributors) 2023 On the potential of physics-informed neural networks to solve inverse problems in tokamaks \textit{Nucl. Fusion} \textbf{63} 126059
+
+\bibitem{r40} Liao W, Luo Z, Huang Y, Wang Y \textit{et al} 2026 EAST plasma equilibrium reconstruction based on weight-adaptive physics-informed neural network \textit{Nucl. Eng. Technol.} \textbf{58} 104297
+
+\bibitem{r41} Sun X, Ak\c{c}ay C, Bechtel Amara T, Kruger S E, Lao L L, Liu Y, Madireddy S and McClenaghan J (The EFIT-AI Team) 2024 Impact of various DIII-D diagnostics on the accuracy of neural network surrogates for kinetic EFIT reconstructions \textit{Nucl. Fusion} \textbf{64} 086065
 
 \end{thebibliography}
 

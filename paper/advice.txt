@@ -1,0 +1,9 @@
+对冲词仍残留两处：摘要结尾"provide a candidate preprocessing tool"、4.2 节"Sampling density offers a possible explanation"。建议摘要那句改为更明确的定位（如"provide a preprocessing tool for automated batch profile generation"），4.2 那句既然后面已列了径向间距、噪声、target shape、训练覆盖等多个候选因子，用"one contributing explanation is sampling density"比"possible"更有力。
+
+三处模板句仍未换：3.2.2 末"The comparison shows why the whole-profile MAE is complemented by a local view"、3.3.1 末"The effect of a given term depended on both the fitted quantity and the architecture"、以及引言与讨论各一处"These studies all/address…"。节奏单一，建议至少改写其中两句换用主动、具体句式。
+
+"坚持 full-loss 选型"缺一句方法学理由。这是上一版就点过、仍没修的说服力缺口，且三处都有：
+Tₑ：Table 4 里 Transformer physics-off（0.314）比其 full-loss（0.358）低，正文明说"Transformer had lower MAE with the region-weighted loss alone"，却仍选 CNN-1D；
+nₑ：3.3.2 自己承认 LSTM physics-off（0.041）低于两个 full-loss 模型，仍选 ProfileNet（0.056）；
+Tᵢ：Table 7 里 CNN-1D physics-off（0.071）竟只有 full-loss（0.148）的一半。
+现稿每处都以"follows the common full-loss comparison"一笔带过。建议在 3.1 或讨论里统一补一段论证：为何不在每个诊断上逐模型挑"约束开/关"的最优配置——因为那会把选型标准变成在测试集上比 40 个（5 模型×2 约束）组合，既不公平也易过拟合；固定 full-loss 是为保证跨架构、跨诊断可比。把这层理由写出来，三处小节就不必各自圆场。

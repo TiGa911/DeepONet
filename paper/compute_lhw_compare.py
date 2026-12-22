@@ -98,6 +98,17 @@ def discover_lhw_entries():
             if not os.path.exists(gfile_path):
                 continue
 
+            # === 修改版（2026-12-17）：gfile 与诊断时刻差 >0.3 s 的条目跳过 ===
+            # g_to_23 在平衡不覆盖剖面边缘时会 IndexError（如 156017/009.01850s，
+            # gfile 8.66 s 对 TS 9.02 s，差 358 ms）
+            try:
+                gap = abs(float(pw.get('time_val', 0)) - float(pw.get('real_time', 0)))
+            except (TypeError, ValueError):
+                gap = 0.0
+            if gap > 0.3:
+                print(f'  [SKIP] {shot}/{td_name}: gfile gap {gap*1000:.0f} ms > 300 ms')
+                continue
+
             entries.append({
                 'shot': shot,
                 'time_dir': td_name,
@@ -222,7 +233,12 @@ def main():
         print(f'\n  {shot}/{td}: P_in={p_in:.1f} kW')
 
         # 基准: mtanh
-        mtanh_result = compute_lhw_for_method(shot, entry, 'mtanh')
+        # === 修改版（2026-12-17）：计算层容错，单点几何失败不再终止整个批处理 ===
+        try:
+            mtanh_result = compute_lhw_for_method(shot, entry, 'mtanh')
+        except Exception as e:
+            print(f'    mtanh LHW failed ({type(e).__name__}), skipping')
+            continue
         if mtanh_result is None:
             print(f'    mtanh LHW failed, skipping')
             continue
@@ -231,7 +247,12 @@ def main():
               f'P_LH={mtanh_result["P_total_MW"]:.2f} MW')
 
         for method in NN_METHODS:
-            nn_result = compute_lhw_for_method(shot, entry, method)
+            # === 修改版（2026-12-17）：同样容错 ===
+            try:
+                nn_result = compute_lhw_for_method(shot, entry, method)
+            except Exception as e:
+                print(f'    {method}: LHW failed ({type(e).__name__})')
+                continue
             if nn_result is None:
                 print(f'    {method}: LHW failed')
                 continue
@@ -299,10 +320,17 @@ def generate_fig9(entries):
     for entry in entries:
         if entry['p_in_kw'] <= 0:
             continue
-        mtanh_r = compute_lhw_for_method(entry['shot'], entry, 'mtanh')
+        # === 修改版（2026-12-17）：容错，几何失败的条目跳过继续找 ===
+        try:
+            mtanh_r = compute_lhw_for_method(entry['shot'], entry, 'mtanh')
+        except Exception:
+            continue
         if mtanh_r is None:
             continue
-        nn_r = compute_lhw_for_method(entry['shot'], entry, 'nn')
+        try:
+            nn_r = compute_lhw_for_method(entry['shot'], entry, 'nn')
+        except Exception:
+            continue
         if nn_r is None:
             continue
         if best is None or entry['p_in_kw'] > best['p_in_kw']:

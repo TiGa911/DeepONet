@@ -19,6 +19,31 @@ from pathlib import Path
 from collections import defaultdict
 
 
+def load_h98_labels(csv_path):
+    """从 h98_index.csv 读取逐样本 L/H 分类标签（多任务模式分类用）。
+
+    标签编码：1 = H-mode，0 = L-mode，-1 = unknown（含 h98=-1.0 与缺失记录）。
+
+    Args:
+        csv_path: label_h98.py 生成的 h98_index.csv 路径
+    Returns:
+        dict: filename -> int（1/0/-1）
+    """
+    label_map = {}
+    if csv_path is None:
+        return label_map
+    csv_path = Path(csv_path)
+    if not csv_path.exists():
+        return label_map
+    with open(csv_path, 'r', newline='') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            mode = row.get('plasma_mode', 'unknown')
+            label = 1 if mode == 'H' else (0 if mode == 'L' else -1)
+            label_map[row['filename']] = label
+    return label_map
+
+
 class ProfileDataset(Dataset):
     """剖面数据集：管理 (诊断散点, mtanh标注剖面) 训练对。
 
@@ -34,16 +59,21 @@ class ProfileDataset(Dataset):
       - 测试集: 15%（默认，用于最终评估）
     """
 
-    def __init__(self, data_dir, datatype, split='train', split_ratio=(0.7, 0.15, 0.15)):
+    def __init__(self, data_dir, datatype, split='train', split_ratio=(0.7, 0.15, 0.15),
+                 h98_csv=None):
         """
         Args:
             data_dir: 存放 .npz 文件的目录路径
             datatype: 诊断类型，'Te'（电子温度）、'ne'（电子密度）或 'Ti'（离子温度）
             split: 数据集划分，'train'（训练）、'val'（验证）或 'test'（测试）
             split_ratio: (训练比例, 验证比例, 测试比例) 三元组，默认 7:1.5:1.5
+            h98_csv: 可选 H98 索引 CSV（多任务模式分类标签来源）。
+                     为 None 时所有样本 mode_label=-1（纯回归，行为不变）。
         """
         self.data_dir = Path(data_dir)
         self.datatype = datatype
+        # 多任务模式分类标签（filename -> 1/0/-1；默认全 -1，不影响纯回归行为）
+        self.label_map = load_h98_labels(h98_csv)
 
         # 扫描目录，找到该诊断类型的所有 .npz 文件
         # 模式示例: '*_Te_*.npz' 匹配 '81481_Te_5d30000.npz', 'synthetic_Te_00150.npz' 等
@@ -108,11 +138,13 @@ class ProfileDataset(Dataset):
                 'X': torch.from_numpy(X),
                 'X_ped': torch.from_numpy(X_ped),
                 'Y': torch.from_numpy(Y),
+                'mode_label': self.label_map.get(self.files[index].name, -1),
             }
         else:
             return {
                 'X': torch.from_numpy(X),
                 'Y': torch.from_numpy(Y),
+                'mode_label': self.label_map.get(self.files[index].name, -1),
             }
 
 
@@ -158,6 +190,40 @@ def collate_fn(batch):
         return X_padded, mask, X_ped_padded, mask_ped, Y
     else:
         return X_padded, mask, Y
+
+
+def collate_fn_with_mode(batch):
+    """collate_fn 的多任务版本：额外堆叠 mode_label（1=H, 0=L, -1=unknown）。
+
+    与 collate_fn 的填充逻辑完全一致；mode_label 仅对 >=0 的样本计入分类损失。
+    """
+    is_ti = 'X_ped' in batch[0]
+
+    N_max = max(item['X'].shape[0] for item in batch)
+    B = len(batch)
+
+    X_padded = torch.zeros(B, N_max, 2)
+    mask = torch.zeros(B, N_max, dtype=torch.bool)
+    Y = torch.stack([item['Y'] for item in batch])
+    mode_label = torch.tensor([item.get('mode_label', -1) for item in batch],
+                              dtype=torch.long)
+
+    for i, item in enumerate(batch):
+        n = item['X'].shape[0]
+        X_padded[i, :n] = item['X']
+        mask[i, :n] = True
+
+    if is_ti:
+        N_ped_max = max(item['X_ped'].shape[0] for item in batch)
+        X_ped_padded = torch.zeros(B, N_ped_max, 2)
+        mask_ped = torch.zeros(B, N_ped_max, dtype=torch.bool)
+        for i, item in enumerate(batch):
+            n_ped = item['X_ped'].shape[0]
+            X_ped_padded[i, :n_ped] = item['X_ped']
+            mask_ped[i, :n_ped] = True
+        return X_padded, mask, X_ped_padded, mask_ped, Y, mode_label
+    else:
+        return X_padded, mask, Y, mode_label
 
 
 # ---------------------------------------------------------------------------
@@ -216,6 +282,7 @@ class StratifiedProfileDataset(Dataset):
                         'shot': int(row['shot']),
                     }
             print(f"已加载 H98 索引: {len(h98_map)} 条记录")
+        self.h98_map = h98_map
 
         # 扫描数据目录
         pattern = f'*_{datatype}_*.npz'
@@ -310,6 +377,9 @@ class StratifiedProfileDataset(Dataset):
         Y = data['Y'].astype(np.float32)
         X = np.stack([X_rho, X_val], axis=-1)
 
+        mode = self.h98_map.get(self.files[index].name, {}).get('plasma_mode', 'unknown')
+        mode_label = 1 if mode == 'H' else (0 if mode == 'L' else -1)
+
         if self.is_ti:
             X_ped_rho = data['X_te_ped_rho'].astype(np.float32)
             X_ped_val = data['X_te_ped_val'].astype(np.float32)
@@ -318,9 +388,11 @@ class StratifiedProfileDataset(Dataset):
                 'X': torch.from_numpy(X),
                 'X_ped': torch.from_numpy(X_ped),
                 'Y': torch.from_numpy(Y),
+                'mode_label': mode_label,
             }
         else:
             return {
                 'X': torch.from_numpy(X),
                 'Y': torch.from_numpy(Y),
+                'mode_label': mode_label,
             }
