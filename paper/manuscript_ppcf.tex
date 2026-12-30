@@ -164,7 +164,7 @@ To each trained network we attach a mode head: a two-layer multilayer perceptron
 \end{equation}
 with $\lambda_{\mathrm{cls}} = 0.5$; the classification term is evaluated only on samples with a valid label, and unknown samples contribute to the regression terms only.
 
-Two training modes are compared. In \emph{fine-tuning}, all parameters are initialized from the published checkpoints and trained with AdamW at a learning rate of $10^{-4}$ with the same cosine schedule and early stopping on the combined validation loss. In the \emph{linear-probe} baseline, all parameters except the mode head are frozen, isolating how much mode information the published latent already contains before any classification training. Because the validation fold contains only two L-mode discharges per diagnostic, the checkpoint-selection rule is fixed a priori: all results in the main text use the snapshot with the lowest combined validation loss, so the selection uses no information from the test set or the validation AUC. The validation-AUC-selected snapshots are reported in the appendix for completeness only.
+Two training modes are compared. In \emph{fine-tuning}, all parameters are initialized from the published checkpoints and trained with AdamW at a learning rate of $10^{-4}$ with the same cosine schedule and early stopping on the combined validation loss. In the \emph{linear-probe} baseline, all parameters except the mode head are frozen, isolating how much mode information the published latent already contains before any classification training. Because the validation fold contains only two L-mode discharges per diagnostic, the checkpoint-selection rule is fixed a priori: all results in the main text use the snapshot with the lowest combined validation loss, so the selection uses no information from the test set or the validation AUC. The validation-AUC-selected snapshots are reported in the supplementary material for completeness only.
 
 The evaluation uses the 24 labeled test points (14 H / 10 L). The ensemble probability $P(\mathrm{H})$ is the mean of the sigmoid probabilities of all ten heads (five architectures $\times$ two diagnostics). Two independent checks are performed. First, the per-shot $P(\mathrm{H})$ traces at the test time points are compared with the $H_{98}(t)$ evolution. Second, a negative-control interpretability test compares the ensemble probability with the pedestal steepness of the mtanh reference, defined as the maximum of $-\mathrm{d}T_e/\mathrm{d}\rho$ over $\rho \in [0.85, 0.97]$ normalized by the core $T_e$ median: if the classifier merely detected the edge gradient, this single scalar should separate the modes on its own. A third check, corroboration of the $H_{98}$ labeling by an independent soft X-ray channel, is described in Section~\ref{sec:mode-results}.
 
@@ -232,49 +232,13 @@ Before turning to the per-diagnostic analyses, we fix the selection protocol: mo
 
 We retrained four architectures with all four auxiliary weights set to zero, retaining the region-weighted MSE (Table~\ref{tab:abl_te}). We then removed each term individually while keeping the others at their baseline weights (Table~\ref{tab:abl_pc_te} and Figure~\ref{fig:abl_pc_te}). Removing all four terms reduced the mean $T_e$ MAE for ProfileNet and Transformer by 10.9\% and 12.1\%, respectively, and increased it for LSTM and CNN-1D by 18.8\% and 32.5\%.
 
-\begin{table}[htbp]
-\centering\small
-\caption{$T_e$ MAE (keV) with the full loss and after removing all four auxiliary terms. The relative change $\Delta$ is calculated with respect to the full-loss mean across 33 time points.}
-\label{tab:abl_te}
-\begin{tabular}{lccc}
-\toprule
-\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
-\midrule
-ProfileNet (DeepONet)   & 0.493 & 0.439 & \textbf{$-$10.9\%} (improved) \\
-LSTM (DeepONet)         & 0.362 & 0.430 & \textbf{+18.8\%} (degraded) \\
-CNN-1D (no DeepONet)    & 0.337 & 0.446 & \textbf{+32.5\%} (degraded) \\
-Transformer (DeepONet)  & 0.358 & 0.314 & \textbf{$-$12.1\%} (improved) \\
-\bottomrule
-\end{tabular}
-\end{table}
+
 
 Removing the smoothness penalty increased the error by 32\% for CNN-1D and 44\% for LSTM. For LSTM, removing the monotonicity or log-space term also increased the error by 44\% or 34\%, respectively. ProfileNet's error increased by 5--17\% when individual terms were removed, even though removing them together reduced its error. This non-additive response shows that the effect of removing one term depends on the retained terms. Removing the axis-boundary penalty changed the means by $-9\%$ to $+5\%$ across the four architectures.
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{$T_e$ loss ablation across 33 time points. Percentage changes are relative to the full-loss MAE (first data row).}
-\label{tab:abl_pc_te}
-\begin{tabular}{l c c c c}
-\toprule
-\textbf{Term removed} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
-\midrule
-Physics-on MAE (keV) & 0.493 & 0.362 & 0.337 & 0.358 \\
-\midrule
-$\mathcal{L}_{\text{mono}}$ only   & $+17\%$ & \textbf{$+44\%$} & $-1\%$ & $+12\%$ \\
-$\mathcal{L}_{\text{bdy}}$ only    & $+5\%$ & $-1\%$ & $-9\%$ & $+2\%$ \\
-$\mathcal{L}_{\text{smooth}}$ only & $+12\%$ & \textbf{$+44\%$} & \textbf{$+32\%$} & $-1\%$ \\
-$\mathcal{L}_{\log}$ only          & $+10\%$ & $+34\%$ & $-15\%$ & $+12\%$ \\
-All constraints                    & $-11\%$ & $+19\%$ & $+32\%$ & $-12\%$ \\
-\bottomrule
-\end{tabular}
-\end{table}
 
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint.png}
-\caption{Per-term loss ablation for $T_e$. Each bar gives the percentage change in mean MAE relative to the corresponding model trained with all auxiliary terms. Negative values indicate lower error.}
-\label{fig:abl_pc_te}
-\end{figure}
+
+
 
 \subsubsection{Pedestal region fitting}
 
@@ -324,47 +288,11 @@ CNN-1D was selected for $T_e$. It had the lowest all-profile MAE in Table~\ref{t
 
 Removing the four auxiliary terms reduced the mean $n_e$ MAE for LSTM, CNN-1D and Transformer by 30.2\%, 26.0\% and 41.0\%, respectively (Table~\ref{tab:abl_ne}). ProfileNet's mean increased by 7.8\%. The single-term results in Table~\ref{tab:abl_pc_ne} and Figure~\ref{fig:abl_pc_ne} show a different pattern. Removing the axis-boundary term approximately doubled each of the ProfileNet and LSTM errors ($+100\%$ and $+97\%$). Removing the log-space term increased the CNN-1D error by 52\% and decreased the Transformer error by 35\%. A term that helped one architecture could hurt another, and its effect sometimes reversed between the two diagnostics.
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{$n_e$ MAE ($10^{19}$ m$^{-3}$) with the full loss and after removing all four auxiliary terms. $\Delta$ is the relative change with respect to the full-loss mean across 29 time points.}
-\label{tab:abl_ne}
-\begin{tabular}{lccc}
-\toprule
-\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
-\midrule
-ProfileNet (DeepONet)   & 0.056 & 0.060 & \textbf{$+7.8\%$} (degraded) \\
-LSTM (DeepONet)         & 0.058 & 0.041 & \textbf{$-30.2\%$} (improved) \\
-CNN-1D (no DeepONet)    & 0.063 & 0.047 & \textbf{$-26.0\%$} (improved) \\
-Transformer (DeepONet)  & 0.077 & 0.046 & \textbf{$-41.0\%$} (improved) \\
-\bottomrule
-\end{tabular}
-\end{table}
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{$n_e$ loss ablation across 29 time points. Percentage changes are relative to the full-loss MAE (first data row, in $10^{19}$ m$^{-3}$).}
-\label{tab:abl_pc_ne}
-\begin{tabular}{l c c c c}
-\toprule
-\textbf{Term removed} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
-\midrule
-Physics-on MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
-\midrule
-Only $\mathcal{L}_{\text{mono}}$   & \textbf{$+61\%$} & $-16\%$ & $-10\%$ & $+57\%$ \\
-Only $\mathcal{L}_{\text{bdy}}$    & \textbf{$+100\%$} & \textbf{$+97\%$} & $-8\%$ & $+12\%$ \\
-Only $\mathcal{L}_{\text{smooth}}$ & $+19\%$ & $+20\%$ & $-14\%$ & $-24\%$ \\
-Only $\mathcal{L}_{\log}$          & $+28\%$ & $+8\%$ & \textbf{$+52\%$} & \textbf{$-35\%$} \\
-All constraints                    & $+8\%$ & $-30\%$ & $-26\%$ & $-41\%$ \\
-\bottomrule
-\end{tabular}
-\end{table}
 
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint_ne.png}
-\caption{Per-term loss ablation for $n_e$. Percentage changes are computed relative to the corresponding model trained with all auxiliary terms.}
-\label{fig:abl_pc_ne}
-\end{figure}
+
+
+
 
 \subsubsection{Model selection}
 
@@ -376,21 +304,7 @@ We selected ProfileNet for $n_e$ on the basis of the lowest mean MAE with the fu
 
 The $T_i$ training data comprised approximately 148 H-mode examples. Table~\ref{tab:abl_ti} gives the full-loss and auxiliary-loss-off results. Removing all four terms reduced the mean MAE for ProfileNet, LSTM and CNN-1D by 14.4\%, 12.2\% and 52.2\%, respectively, and increased it for Transformer by 27.5\%. The available comparison is limited to removing all four terms together, given the small training set. The baseline values in Table~\ref{tab:abl_ti} differ from the overall means in Table~\ref{tab:metrics} and come from this ablation comparison.
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{$T_i$ MAE (keV) in this ablation comparison across 27 time points. $\Delta$ is the relative change with respect to the ablation's full-loss mean.}
-\label{tab:abl_ti}
-\begin{tabular}{lccc}
-\toprule
-\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
-\midrule
-ProfileNet (DeepONet)   & 0.092 & 0.078 & \textbf{$-14.4\%$} (improved) \\
-LSTM (DeepONet)         & 0.080 & 0.070 & \textbf{$-12.2\%$} (improved) \\
-CNN-1D (no DeepONet)    & 0.148 & 0.071 & \textbf{$-52.2\%$} (improved) \\
-Transformer (DeepONet)  & 0.082 & 0.104 & \textbf{$+27.5\%$} (degraded) \\
-\bottomrule
-\end{tabular}
-\end{table}
+
 
 \subsubsection{Decoder comparison and dual input}
 
@@ -653,57 +567,9 @@ The fitting networks also identify the confinement mode. A two-layer head on the
 
 The authors thank the EAST team for providing access to diagnostic data and for operational support. This work is supported by the National MCF Energy R\&D Program under Grant No. 2025YFE03050001, and the National Natural Science Foundation of China under Grant No. 12135015. During preparation of this manuscript, the authors used the generative AI tool Claude (Anthropic) to assist with drafting and language editing; the authors reviewed and edited the resulting material and take responsibility for the content of the publication.
 
-\section*{Appendix: Relative-error metrics}
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{Mean relative error (mean $\pm$ standard deviation, \%) against the mtanh reference by diagnostic and confinement group. Small reference values near the edge increase the relative error, especially for the low-$T_e$ times in shot 156900. Bold type denotes the lowest displayed mean in each row.}
-\label{tab:meanrel}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{c c | c c c c c}
-\toprule
-\textbf{Diag.} & \textbf{Mode} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{CNN-DeepONet} & \textbf{Transformer} \\
-\midrule
-\multirow{2}{*}{$T_e$ (keV)}
-    & H     & 48.3$\pm$19.5 & \textbf{37.3$\pm$13.1} & 38.8$\pm$12.6 & 50.7$\pm$18.5 & 46.0$\pm$15.8 \\
-    & L     & 97.2$\pm$130.2 & 84.1$\pm$94.8 & \textbf{43.5$\pm$25.3} & 47.6$\pm$34.5 & 47.2$\pm$44.7 \\
-\midrule
-\multirow{2}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
-    & H     & 3.2$\pm$0.8 & 3.4$\pm$1.3 & \textbf{3.1$\pm$1.4} & 4.1$\pm$1.0 & 4.1$\pm$0.6 \\
-    & L     & \textbf{3.5$\pm$1.3} & 3.9$\pm$1.5 & 3.5$\pm$0.9 & 4.0$\pm$1.3 & 4.3$\pm$1.4 \\
-\midrule
-\multirow{2}{*}{$T_i$ (keV)}
-    & H     & 15.6$\pm$4.8 & 14.3$\pm$6.8 & 19.4$\pm$9.8 & \textbf{12.6$\pm$3.1} & 14.7$\pm$3.8 \\
-    & L     & 12.5$\pm$8.3 & \textbf{9.1$\pm$4.0} & 21.3$\pm$2.8 & 10.1$\pm$4.2 & 10.3$\pm$1.3 \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
 
-\section*{Appendix: Validation-AUC-selected checkpoints}
 
-For completeness we report the results obtained when the snapshot of each training run is instead selected by the validation AUC. The selection rule is not used in the main text because it peeks at the validation AUC, but the comparison illustrates the sensitivity of the small test set to the checkpoint choice.
-
-\begin{table}[htbp]
-\centering
-\caption{Test-set AUC (24 labeled time points, 14 H / 10 L; $n_e$ on 22 points) from validation-AUC-selected checkpoints. The ten-head ensemble reaches 0.957 at accuracy 0.708 (0.875 accuracy at the 0.5 threshold for the combined-loss checkpoints, Table~\ref{tab:auc}).}
-\label{tab:auc_aucbest}
-\begin{tabular}{lcccc}
-\toprule
- & \multicolumn{2}{c}{Fine-tuned} & \multicolumn{2}{c}{Linear probe} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Architecture & $T_e$ & $n_e$ & $T_e$ & $n_e$ \\
-\midrule
-ProfileNet (set encoder) & 0.743 & 0.492 & 0.707 & 0.533 \\
-LSTM & 0.921 & 0.442 & 0.907 & 0.458 \\
-Transformer & 0.929 & 0.533 & 0.943 & 0.458 \\
-CNN-DeepONet & 0.814 & 0.708 & 0.921 & 0.558 \\
-CNN-1D (control) & 0.900 & 0.550 & 0.793 & 0.492 \\
-\midrule
-Ensemble (10 heads) & \multicolumn{2}{c}{0.957} & \multicolumn{2}{c}{0.907} \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \section*{CRediT authorship contribution statement}
 
@@ -811,5 +677,165 @@ This research does not involve human participants or animal subjects.
 \bibitem{r43} Jia Y, Wang H, Hu W, Guo B, Yang Q, Huang Y, Wang Y, Wu K, Luo Z, Zhang R, Zhu J, Yuan Q, Liu Z and Xiao B 2025 Plasma instability events detection and disruption prediction in EAST tokamak via heterogeneous-feature multi-task learning \textit{Proc.\ 30th IAEA Fusion Energy Conf.} (Chengdu, China) preprint, IAEA INIS jxg7b-s8357
 
 \end{thebibliography}
+
+\clearpage
+\section*{Supplementary material}
+
+The following tables and figures support the ablation analyses of Sections~3.2--3.4 and the two auxiliary comparisons referenced in the main text. They are collected here to keep the main text within the journal length limits.
+
+\setcounter{table}{0}
+\renewcommand{\thetable}{S\arabic{table}}
+\setcounter{figure}{0}
+\renewcommand{\thefigure}{S\arabic{figure}}
+
+\begin{table}[htbp]
+\centering\small
+\caption{$T_e$ MAE (keV) with the full loss and after removing all four auxiliary terms. The relative change $\Delta$ is calculated with respect to the full-loss mean across 33 time points.}
+\label{tab:abl_te}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.493 & 0.439 & \textbf{$-$10.9\%} (improved) \\
+LSTM (DeepONet)         & 0.362 & 0.430 & \textbf{+18.8\%} (degraded) \\
+CNN-1D (no DeepONet)    & 0.337 & 0.446 & \textbf{+32.5\%} (degraded) \\
+Transformer (DeepONet)  & 0.358 & 0.314 & \textbf{$-$12.1\%} (improved) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$T_e$ loss ablation across 33 time points. Percentage changes are relative to the full-loss MAE (first data row).}
+\label{tab:abl_pc_te}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Term removed} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\midrule
+Physics-on MAE (keV) & 0.493 & 0.362 & 0.337 & 0.358 \\
+\midrule
+$\mathcal{L}_{\text{mono}}$ only   & $+17\%$ & \textbf{$+44\%$} & $-1\%$ & $+12\%$ \\
+$\mathcal{L}_{\text{bdy}}$ only    & $+5\%$ & $-1\%$ & $-9\%$ & $+2\%$ \\
+$\mathcal{L}_{\text{smooth}}$ only & $+12\%$ & \textbf{$+44\%$} & \textbf{$+32\%$} & $-1\%$ \\
+$\mathcal{L}_{\log}$ only          & $+10\%$ & $+34\%$ & $-15\%$ & $+12\%$ \\
+All constraints                    & $-11\%$ & $+19\%$ & $+32\%$ & $-12\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint.png}
+\caption{Per-term loss ablation for $T_e$. Each bar gives the percentage change in mean MAE relative to the corresponding model trained with all auxiliary terms. Negative values indicate lower error.}
+\label{fig:abl_pc_te}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$n_e$ MAE ($10^{19}$ m$^{-3}$) with the full loss and after removing all four auxiliary terms. $\Delta$ is the relative change with respect to the full-loss mean across 29 time points.}
+\label{tab:abl_ne}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.056 & 0.060 & \textbf{$+7.8\%$} (degraded) \\
+LSTM (DeepONet)         & 0.058 & 0.041 & \textbf{$-30.2\%$} (improved) \\
+CNN-1D (no DeepONet)    & 0.063 & 0.047 & \textbf{$-26.0\%$} (improved) \\
+Transformer (DeepONet)  & 0.077 & 0.046 & \textbf{$-41.0\%$} (improved) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$n_e$ loss ablation across 29 time points. Percentage changes are relative to the full-loss MAE (first data row, in $10^{19}$ m$^{-3}$).}
+\label{tab:abl_pc_ne}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Term removed} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\midrule
+Physics-on MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
+\midrule
+Only $\mathcal{L}_{\text{mono}}$   & \textbf{$+61\%$} & $-16\%$ & $-10\%$ & $+57\%$ \\
+Only $\mathcal{L}_{\text{bdy}}$    & \textbf{$+100\%$} & \textbf{$+97\%$} & $-8\%$ & $+12\%$ \\
+Only $\mathcal{L}_{\text{smooth}}$ & $+19\%$ & $+20\%$ & $-14\%$ & $-24\%$ \\
+Only $\mathcal{L}_{\log}$          & $+28\%$ & $+8\%$ & \textbf{$+52\%$} & \textbf{$-35\%$} \\
+All constraints                    & $+8\%$ & $-30\%$ & $-26\%$ & $-41\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint_ne.png}
+\caption{Per-term loss ablation for $n_e$. Percentage changes are computed relative to the corresponding model trained with all auxiliary terms.}
+\label{fig:abl_pc_ne}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$T_i$ MAE (keV) in this ablation comparison across 27 time points. $\Delta$ is the relative change with respect to the ablation's full-loss mean.}
+\label{tab:abl_ti}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Physics-on MAE} & \textbf{Physics-off MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.092 & 0.078 & \textbf{$-14.4\%$} (improved) \\
+LSTM (DeepONet)         & 0.080 & 0.070 & \textbf{$-12.2\%$} (improved) \\
+CNN-1D (no DeepONet)    & 0.148 & 0.071 & \textbf{$-52.2\%$} (improved) \\
+Transformer (DeepONet)  & 0.082 & 0.104 & \textbf{$+27.5\%$} (degraded) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Relative-error metrics} (Section~\ref{sec:overall}).
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Mean relative error (mean $\pm$ standard deviation, \%) against the mtanh reference by diagnostic and confinement group. Small reference values near the edge increase the relative error, especially for the low-$T_e$ times in shot 156900. Bold type denotes the lowest displayed mean in each row.}
+\label{tab:meanrel}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{c c | c c c c c}
+\toprule
+\textbf{Diag.} & \textbf{Mode} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{CNN-DeepONet} & \textbf{Transformer} \\
+\midrule
+\multirow{2}{*}{$T_e$ (keV)}
+    & H     & 48.3$\pm$19.5 & \textbf{37.3$\pm$13.1} & 38.8$\pm$12.6 & 50.7$\pm$18.5 & 46.0$\pm$15.8 \\
+    & L     & 97.2$\pm$130.2 & 84.1$\pm$94.8 & \textbf{43.5$\pm$25.3} & 47.6$\pm$34.5 & 47.2$\pm$44.7 \\
+\midrule
+\multirow{2}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
+    & H     & 3.2$\pm$0.8 & 3.4$\pm$1.3 & \textbf{3.1$\pm$1.4} & 4.1$\pm$1.0 & 4.1$\pm$0.6 \\
+    & L     & \textbf{3.5$\pm$1.3} & 3.9$\pm$1.5 & 3.5$\pm$0.9 & 4.0$\pm$1.3 & 4.3$\pm$1.4 \\
+\midrule
+\multirow{2}{*}{$T_i$ (keV)}
+    & H     & 15.6$\pm$4.8 & 14.3$\pm$6.8 & 19.4$\pm$9.8 & \textbf{12.6$\pm$3.1} & 14.7$\pm$3.8 \\
+    & L     & 12.5$\pm$8.3 & \textbf{9.1$\pm$4.0} & 21.3$\pm$2.8 & 10.1$\pm$4.2 & 10.3$\pm$1.3 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\noindent\textbf{Validation-AUC-selected checkpoints.} For completeness we report the results obtained when the snapshot of each training run is instead selected by the validation AUC. The selection rule is not used in the main text because it peeks at the validation AUC, but the comparison illustrates the sensitivity of the small test set to the checkpoint choice.
+
+\begin{table}[htbp]
+\centering
+\caption{Test-set AUC (24 labeled time points, 14 H / 10 L; $n_e$ on 22 points) from validation-AUC-selected checkpoints. The ten-head ensemble reaches 0.957 at accuracy 0.708 (0.875 accuracy at the 0.5 threshold for the combined-loss checkpoints, Table~\ref{tab:auc}).}
+\label{tab:auc_aucbest}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Fine-tuned} & \multicolumn{2}{c}{Linear probe} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Architecture & $T_e$ & $n_e$ & $T_e$ & $n_e$ \\
+\midrule
+ProfileNet (set encoder) & 0.743 & 0.492 & 0.707 & 0.533 \\
+LSTM & 0.921 & 0.442 & 0.907 & 0.458 \\
+Transformer & 0.929 & 0.533 & 0.943 & 0.458 \\
+CNN-DeepONet & 0.814 & 0.708 & 0.921 & 0.558 \\
+CNN-1D (control) & 0.900 & 0.550 & 0.793 & 0.492 \\
+\midrule
+Ensemble (10 heads) & \multicolumn{2}{c}{0.957} & \multicolumn{2}{c}{0.907} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \end{document}

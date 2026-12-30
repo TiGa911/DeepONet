@@ -161,7 +161,7 @@ Softplus 定义为 $\ln(1 + \exp(x))$，将分支--主干点积映射为正值~\
 \end{equation}
 其中 $\lambda_{\mathrm{cls}} = 0.5$；分类项仅对有标签样本计算，未知样本只参与回归项。
 
-对比两种训练模式。\emph{微调}：全部参数从已发表检查点初始化，以 $10^{-4}$ 学习率使用相同的余弦调度训练，并在组合验证损失上早停。\emph{线性探针}基线：冻结除模式头外的全部参数，以隔离已发表潜空间在分类训练之前已含多少模式信息。由于验证折中每个诊断仅含两炮 L 模放电，检查点选择规则\textbf{事前固定}：正文全部结果使用组合验证损失最低的快照，测试集与验证 AUC 均不进入选择；按验证 AUC 择优的快照仅在附录中报告以作对照。
+对比两种训练模式。\emph{微调}：全部参数从已发表检查点初始化，以 $10^{-4}$ 学习率使用相同的余弦调度训练，并在组合验证损失上早停。\emph{线性探针}基线：冻结除模式头外的全部参数，以隔离已发表潜空间在分类训练之前已含多少模式信息。由于验证折中每个诊断仅含两炮 L 模放电，检查点选择规则\textbf{事前固定}：正文全部结果使用组合验证损失最低的快照，测试集与验证 AUC 均不进入选择；按验证 AUC 择优的快照仅在补充材料中报告以作对照。
 
 评估使用 24 个带标签测试点（14 H / 10 L）。集成概率 $P(\mathrm{H})$ 为全部十个头（五架构 $\times$ 两诊断）sigmoid 概率的均值。另做两项独立核对。其一，将测试时间点上的逐炮 $P(\mathrm{H})$ 迹与 $H_{98}(t)$ 演化对比。其二，负对照可解释性检验：将集成概率与 mtanh 参考的台基陡度（$\rho \in [0.85, 0.97]$ 内 $-\mathrm{d}T_e/\mathrm{d}\rho$ 的最大值，按芯部 $T_e$ 中位数归一化）对比——若分类器只是检测边缘梯度，该单标量应能自行分离两种模式。第三项核对（以独立软 X 射线通道印证 $H_{98}$ 标签）见第~\ref{sec:mode-results} 节。
 
@@ -232,49 +232,13 @@ CNN-1D 的 $T_e$ 平均 MAE 最低（0.337 keV），其后为 Transformer（0.35
 
 本文重训了四种架构，将四个辅助权重全部置零而保留区域加权 MSE（表~\ref{tab:abl_te}），再逐项移除每一损失项并保持其余项为基线权重（表~\ref{tab:abl_pc_te}、图~\ref{fig:abl_pc_te}）。全部移除使 ProfileNet 与 Transformer 的平均 $T_e$ MAE 分别降低 10.9\% 与 12.1\%，使 LSTM 与 CNN-1D 分别升高 18.8\% 与 32.5\%。
 
-\begin{table}[htbp]
-\centering\small
-\caption{完整损失与移除全部四个辅助损失项后的 $T_e$ MAE（keV）。相对变化 $\Delta$ 按 33 个时间点的完整损失均值计算。}
-\label{tab:abl_te}
-\begin{tabular}{lccc}
-\toprule
-\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
-\midrule
-ProfileNet (DeepONet)   & 0.493 & 0.439 & \textbf{$-$10.9\%}（改善） \\
-LSTM (DeepONet)         & 0.362 & 0.430 & \textbf{+18.8\%}（恶化） \\
-CNN-1D (无 DeepONet)    & 0.337 & 0.446 & \textbf{+32.5\%}（恶化） \\
-Transformer (DeepONet)  & 0.358 & 0.314 & \textbf{$-$12.1\%}（改善） \\
-\bottomrule
-\end{tabular}
-\end{table}
+
 
 移除光滑性惩罚使 CNN-1D 与 LSTM 的误差分别升高 32\% 与 44\%。对 LSTM，移除单调性或对数空间项亦使误差分别升高 44\% 与 34\%。ProfileNet 在逐项移除时误差升高 5--17\%，但全部移除反而降低其误差。这一非叠加响应表明移除某项的影响取决于保留的项。移除轴对称边界惩罚使四种架构的均值变化在 $-9\%$ 至 $+5\%$ 之间。
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{$T_e$ 损失消融（33 个时间点）。百分比相对完整损失 MAE（首行数据）计算。}
-\label{tab:abl_pc_te}
-\begin{tabular}{l c c c c}
-\toprule
-\textbf{移除项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
-\midrule
-物理约束开启 MAE (keV) & 0.493 & 0.362 & 0.337 & 0.358 \\
-\midrule
-仅 $\mathcal{L}_{\text{mono}}$   & $+17\%$ & \textbf{$+44\%$} & $-1\%$ & $+12\%$ \\
-仅 $\mathcal{L}_{\text{bdy}}$    & $+5\%$ & $-1\%$ & $-9\%$ & $+2\%$ \\
-仅 $\mathcal{L}_{\text{smooth}}$ & $+12\%$ & \textbf{$+44\%$} & \textbf{$+32\%$} & $-1\%$ \\
-仅 $\mathcal{L}_{\log}$          & $+10\%$ & $+34\%$ & $-15\%$ & $+12\%$ \\
-全部约束                        & $-11\%$ & $+19\%$ & $+32\%$ & $-12\%$ \\
-\bottomrule
-\end{tabular}
-\end{table}
 
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint.png}
-\caption{$T_e$ 逐项损失消融。每根柱条为平均 MAE 相对对应模型全辅助项训练的百分比变化，负值表示误差降低。}
-\label{fig:abl_pc_te}
-\end{figure}
+
+
 
 \subsubsection{台基区拟合}
 
@@ -324,47 +288,11 @@ $T_e$ 选用 CNN-1D：其在表~\ref{tab:metrics} 中全剖面 MAE 最低（0.33
 
 移除四个辅助项使 LSTM、CNN-1D 与 Transformer 的平均 $n_e$ MAE 分别降低 30.2\%、26.0\% 与 41.0\%（表~\ref{tab:abl_ne}）；ProfileNet 的均值升高 7.8\%。表~\ref{tab:abl_pc_ne} 与图~\ref{fig:abl_pc_ne} 的单项目结果显示不同模式：移除轴对称边界项使 ProfileNet 与 LSTM 误差约翻倍（$+100\%$ 与 $+97\%$）；移除对数空间项使 CNN-1D 误差升高 52\%、Transformer 误差降低 35\%。同一损失项可能帮助一种架构而损害另一种，其影响在两种诊断之间甚至可能反向。
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{完整损失与移除全部四个辅助损失项后的 $n_e$ MAE（$10^{19}$ m$^{-3}$）。$\Delta$ 为相对 29 个时间点完整损失均值的相对变化。}
-\label{tab:abl_ne}
-\begin{tabular}{lccc}
-\toprule
-\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
-\midrule
-ProfileNet (DeepONet)   & 0.056 & 0.060 & \textbf{$+7.8\%$}（恶化） \\
-LSTM (DeepONet)         & 0.058 & 0.041 & \textbf{$-30.2\%$}（改善） \\
-CNN-1D (无 DeepONet)    & 0.063 & 0.047 & \textbf{$-26.0\%$}（改善） \\
-Transformer (DeepONet)  & 0.077 & 0.046 & \textbf{$-41.0\%$}（改善） \\
-\bottomrule
-\end{tabular}
-\end{table}
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{$n_e$ 损失消融（29 个时间点）。百分比相对完整损失 MAE（首行数据，单位 $10^{19}$ m$^{-3}$）计算。}
-\label{tab:abl_pc_ne}
-\begin{tabular}{l c c c c}
-\toprule
-\textbf{移除项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
-\midrule
-物理约束开启 MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
-\midrule
-仅 $\mathcal{L}_{\text{mono}}$   & \textbf{$+61\%$} & $-16\%$ & $-10\%$ & $+57\%$ \\
-仅 $\mathcal{L}_{\text{bdy}}$    & \textbf{$+100\%$} & \textbf{$+97\%$} & $-8\%$ & $+12\%$ \\
-仅 $\mathcal{L}_{\text{smooth}}$ & $+19\%$ & $+20\%$ & $-14\%$ & $-24\%$ \\
-仅 $\mathcal{L}_{\log}$          & $+28\%$ & $+8\%$ & \textbf{$+52\%$} & \textbf{$-35\%$} \\
-全部约束                        & $+8\%$ & $-30\%$ & $-26\%$ & $-41\%$ \\
-\bottomrule
-\end{tabular}
-\end{table}
 
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint_ne.png}
-\caption{$n_e$ 逐项损失消融。百分比相对对应模型全辅助项训练计算。}
-\label{fig:abl_pc_ne}
-\end{figure}
+
+
+
 
 \subsubsection{模型选择}
 
@@ -376,21 +304,7 @@ $n_e$ 选用 ProfileNet：完整训练损失下平均 MAE 最低（$0.056 \times
 
 $T_i$ 训练数据由约 148 个 H 模样本组成。表~\ref{tab:abl_ti} 给出完整损失与辅助项关闭结果。移除全部四项使 ProfileNet、LSTM 与 CNN-1D 的平均 MAE 分别降低 14.4\%、12.2\% 与 52.2\%，使 Transformer 升高 27.5\%。鉴于训练集较小，可用的对比仅限于四项同时移除。表~\ref{tab:abl_ti} 中的基线值与表~\ref{tab:metrics} 的总体均值不同，其来自本消融对比。
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{本消融对比中的 $T_i$ MAE（keV，27 个时间点）。$\Delta$ 为相对本消融完整损失均值的相对变化。}
-\label{tab:abl_ti}
-\begin{tabular}{lccc}
-\toprule
-\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
-\midrule
-ProfileNet (DeepONet)   & 0.092 & 0.078 & \textbf{$-14.4\%$}（改善） \\
-LSTM (DeepONet)         & 0.080 & 0.070 & \textbf{$-12.2\%$}（改善） \\
-CNN-1D (无 DeepONet)    & 0.148 & 0.071 & \textbf{$-52.2\%$}（改善） \\
-Transformer (DeepONet)  & 0.082 & 0.104 & \textbf{$+27.5\%$}（恶化） \\
-\bottomrule
-\end{tabular}
-\end{table}
+
 
 \subsubsection{解码器对比与双输入}
 
@@ -659,57 +573,9 @@ $H_{98}$ 标签与验证共享同一依据，因此我们寻找物理通道独�
 
 感谢 EAST 团队提供诊断数据与运行支持。本工作由国家磁约束核聚变能发展研究专项（批准号 2025YFE03050001）与国家自然科学基金（批准号 12135015）资助。
 
-\section*{附录：相对误差指标}
 
-\begin{table}[htbp]
-\centering\footnotesize
-\caption{相对 mtanh 参考的平均相对误差（均值 $\pm$ 标准差，\%），按诊断与约束分组。边缘附近小的参考值会放大相对误差，尤其对 156900 炮的低 $T_e$ 时间点。粗体为各行显示的最低均值。}
-\label{tab:meanrel}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{c c | c c c c c}
-\toprule
-\textbf{诊断} & \textbf{模式} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{CNN-DeepONet} & \textbf{Transformer} \\
-\midrule
-\multirow{2}{*}{$T_e$ (keV)}
-    & H     & 48.3$\pm$19.5 & \textbf{37.3$\pm$13.1} & 38.8$\pm$12.6 & 50.7$\pm$18.5 & 46.0$\pm$15.8 \\
-    & L     & 97.2$\pm$130.2 & 84.1$\pm$94.8 & \textbf{43.5$\pm$25.3} & 47.6$\pm$34.5 & 47.2$\pm$44.7 \\
-\midrule
-\multirow{2}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
-    & H     & 3.2$\pm$0.8 & 3.4$\pm$1.3 & \textbf{3.1$\pm$1.4} & 4.1$\pm$1.0 & 4.1$\pm$0.6 \\
-    & L     & \textbf{3.5$\pm$1.3} & 3.9$\pm$1.5 & 3.5$\pm$0.9 & 4.0$\pm$1.3 & 4.3$\pm$1.4 \\
-\midrule
-\multirow{2}{*}{$T_i$ (keV)}
-    & H     & 15.6$\pm$4.8 & 14.3$\pm$6.8 & 19.4$\pm$9.8 & \textbf{12.6$\pm$3.1} & 14.7$\pm$3.8 \\
-    & L     & 12.5$\pm$8.3 & \textbf{9.1$\pm$4.0} & 21.3$\pm$2.8 & 10.1$\pm$4.2 & 10.3$\pm$1.3 \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
 
-\section*{附录：按验证 AUC 选择的检查点}
 
-为完整性起见，报告以验证 AUC 选择各训练轮次快照时的结果。该选择规则因窥探验证 AUC 而不用于正文，但对照显示了小测试集对检查点选择的敏感性。
-
-\begin{table}[htbp]
-\centering
-\caption{按验证 AUC 选择检查点的测试集 AUC（24 个带标签时间点，14 H / 10 L；$n_e$ 在 22 个点上评估）。十头集成达 0.957、准确率 0.708（组合损失检查点在 0.5 阈值下准确率 0.875，见表~\ref{tab:auc}）。}
-\label{tab:auc_aucbest}
-\begin{tabular}{lcccc}
-\toprule
- & \multicolumn{2}{c}{微调} & \multicolumn{2}{c}{线性探针} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-架构 & $T_e$ & $n_e$ & $T_e$ & $n_e$ \\
-\midrule
-ProfileNet（集合编码器） & 0.743 & 0.492 & 0.707 & 0.533 \\
-LSTM & 0.921 & 0.442 & 0.907 & 0.458 \\
-Transformer & 0.929 & 0.533 & 0.943 & 0.458 \\
-CNN-DeepONet & 0.814 & 0.708 & 0.921 & 0.558 \\
-CNN-1D（对照） & 0.900 & 0.550 & 0.793 & 0.492 \\
-\midrule
-集成（10 头） & \multicolumn{2}{c}{0.957} & \multicolumn{2}{c}{0.907} \\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \section*{CRediT 作者贡献声明}
 
@@ -821,5 +687,165 @@ CNN-1D（对照） & 0.900 & 0.550 & 0.793 & 0.492 \\
 \bibitem{r43} Jia Y, Wang H, Hu W, Guo B, Yang Q, Huang Y, Wang Y, Wu K, Luo Z, Zhang R, Zhu J, Yuan Q, Liu Z and Xiao B 2025 Plasma instability events detection and disruption prediction in EAST tokamak via heterogeneous-feature multi-task learning \textit{Proc.\ 30th IAEA Fusion Energy Conf.} (Chengdu, China) preprint, IAEA INIS jxg7b-s8357
 
 \end{thebibliography}
+
+\clearpage
+\section*{补充材料}
+
+以下表格与图支撑正文第 3.2--3.4 节的消融分析与正文引用的两处辅助对比，集中于此以使正文符合期刊篇幅限制。
+
+\setcounter{table}{0}
+\renewcommand{\thetable}{S\arabic{table}}
+\setcounter{figure}{0}
+\renewcommand{\thefigure}{S\arabic{figure}}
+
+\begin{table}[htbp]
+\centering\small
+\caption{完整损失与移除全部四个辅助损失项后的 $T_e$ MAE（keV）。相对变化 $\Delta$ 按 33 个时间点的完整损失均值计算。}
+\label{tab:abl_te}
+\begin{tabular}{lccc}
+\toprule
+\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.493 & 0.439 & \textbf{$-$10.9\%}（改善） \\
+LSTM (DeepONet)         & 0.362 & 0.430 & \textbf{+18.8\%}（恶化） \\
+CNN-1D (无 DeepONet)    & 0.337 & 0.446 & \textbf{+32.5\%}（恶化） \\
+Transformer (DeepONet)  & 0.358 & 0.314 & \textbf{$-$12.1\%}（改善） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$T_e$ 损失消融（33 个时间点）。百分比相对完整损失 MAE（首行数据）计算。}
+\label{tab:abl_pc_te}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{移除项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\midrule
+物理约束开启 MAE (keV) & 0.493 & 0.362 & 0.337 & 0.358 \\
+\midrule
+仅 $\mathcal{L}_{\text{mono}}$   & $+17\%$ & \textbf{$+44\%$} & $-1\%$ & $+12\%$ \\
+仅 $\mathcal{L}_{\text{bdy}}$    & $+5\%$ & $-1\%$ & $-9\%$ & $+2\%$ \\
+仅 $\mathcal{L}_{\text{smooth}}$ & $+12\%$ & \textbf{$+44\%$} & \textbf{$+32\%$} & $-1\%$ \\
+仅 $\mathcal{L}_{\log}$          & $+10\%$ & $+34\%$ & $-15\%$ & $+12\%$ \\
+全部约束                        & $-11\%$ & $+19\%$ & $+32\%$ & $-12\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint.png}
+\caption{$T_e$ 逐项损失消融。每根柱条为平均 MAE 相对对应模型全辅助项训练的百分比变化，负值表示误差降低。}
+\label{fig:abl_pc_te}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{完整损失与移除全部四个辅助损失项后的 $n_e$ MAE（$10^{19}$ m$^{-3}$）。$\Delta$ 为相对 29 个时间点完整损失均值的相对变化。}
+\label{tab:abl_ne}
+\begin{tabular}{lccc}
+\toprule
+\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.056 & 0.060 & \textbf{$+7.8\%$}（恶化） \\
+LSTM (DeepONet)         & 0.058 & 0.041 & \textbf{$-30.2\%$}（改善） \\
+CNN-1D (无 DeepONet)    & 0.063 & 0.047 & \textbf{$-26.0\%$}（改善） \\
+Transformer (DeepONet)  & 0.077 & 0.046 & \textbf{$-41.0\%$}（改善） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{$n_e$ 损失消融（29 个时间点）。百分比相对完整损失 MAE（首行数据，单位 $10^{19}$ m$^{-3}$）计算。}
+\label{tab:abl_pc_ne}
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{移除项} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{Transformer} \\
+\midrule
+物理约束开启 MAE & 0.056 & 0.058 & 0.063 & 0.077 \\
+\midrule
+仅 $\mathcal{L}_{\text{mono}}$   & \textbf{$+61\%$} & $-16\%$ & $-10\%$ & $+57\%$ \\
+仅 $\mathcal{L}_{\text{bdy}}$    & \textbf{$+100\%$} & \textbf{$+97\%$} & $-8\%$ & $+12\%$ \\
+仅 $\mathcal{L}_{\text{smooth}}$ & $+19\%$ & $+20\%$ & $-14\%$ & $-24\%$ \\
+仅 $\mathcal{L}_{\log}$          & $+28\%$ & $+8\%$ & \textbf{$+52\%$} & \textbf{$-35\%$} \\
+全部约束                        & $+8\%$ & $-30\%$ & $-26\%$ & $-41\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{paper_results/figures/fig_ablation_per_constraint_ne.png}
+\caption{$n_e$ 逐项损失消融。百分比相对对应模型全辅助项训练计算。}
+\label{fig:abl_pc_ne}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{本消融对比中的 $T_i$ MAE（keV，27 个时间点）。$\Delta$ 为相对本消融完整损失均值的相对变化。}
+\label{tab:abl_ti}
+\begin{tabular}{lccc}
+\toprule
+\textbf{架构} & \textbf{物理约束开启 MAE} & \textbf{物理约束关闭 MAE} & \textbf{$\Delta$} \\
+\midrule
+ProfileNet (DeepONet)   & 0.092 & 0.078 & \textbf{$-14.4\%$}（改善） \\
+LSTM (DeepONet)         & 0.080 & 0.070 & \textbf{$-12.2\%$}（改善） \\
+CNN-1D (无 DeepONet)    & 0.148 & 0.071 & \textbf{$-52.2\%$}（改善） \\
+Transformer (DeepONet)  & 0.082 & 0.104 & \textbf{$+27.5\%$}（恶化） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{相对误差指标}（第~\ref{sec:overall} 节）。
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{相对 mtanh 参考的平均相对误差（均值 $\pm$ 标准差，\%），按诊断与约束分组。边缘附近小的参考值会放大相对误差，尤其对 156900 炮的低 $T_e$ 时间点。粗体为各行显示的最低均值。}
+\label{tab:meanrel}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{c c | c c c c c}
+\toprule
+\textbf{诊断} & \textbf{模式} & \textbf{ProfileNet} & \textbf{LSTM} & \textbf{CNN-1D} & \textbf{CNN-DeepONet} & \textbf{Transformer} \\
+\midrule
+\multirow{2}{*}{$T_e$ (keV)}
+    & H     & 48.3$\pm$19.5 & \textbf{37.3$\pm$13.1} & 38.8$\pm$12.6 & 50.7$\pm$18.5 & 46.0$\pm$15.8 \\
+    & L     & 97.2$\pm$130.2 & 84.1$\pm$94.8 & \textbf{43.5$\pm$25.3} & 47.6$\pm$34.5 & 47.2$\pm$44.7 \\
+\midrule
+\multirow{2}{*}{$n_e$ ($10^{19}$ m$^{-3}$)}
+    & H     & 3.2$\pm$0.8 & 3.4$\pm$1.3 & \textbf{3.1$\pm$1.4} & 4.1$\pm$1.0 & 4.1$\pm$0.6 \\
+    & L     & \textbf{3.5$\pm$1.3} & 3.9$\pm$1.5 & 3.5$\pm$0.9 & 4.0$\pm$1.3 & 4.3$\pm$1.4 \\
+\midrule
+\multirow{2}{*}{$T_i$ (keV)}
+    & H     & 15.6$\pm$4.8 & 14.3$\pm$6.8 & 19.4$\pm$9.8 & \textbf{12.6$\pm$3.1} & 14.7$\pm$3.8 \\
+    & L     & 12.5$\pm$8.3 & \textbf{9.1$\pm$4.0} & 21.3$\pm$2.8 & 10.1$\pm$4.2 & 10.3$\pm$1.3 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\noindent\textbf{按验证 AUC 选择的检查点。}为完整性起见，报告以验证 AUC 选择各训练 轮次快照时的结果。该选择规则因窥探验证 AUC 而不用于正文，但对照显示了小测试集对检查点选择的敏感性。
+
+\begin{table}[htbp]
+\centering
+\caption{按验证 AUC 选择检查点的测试集 AUC（24 个带标签时间点，14 H / 10 L；$n_e$ 在 22 个点上评估）。十头集成达 0.957、准确率 0.708（组合损失检查点在 0.5 阈值下准确率 0.875，见表~\ref{tab:auc}）。}
+\label{tab:auc_aucbest}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{微调} & \multicolumn{2}{c}{线性探针} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+架构 & $T_e$ & $n_e$ & $T_e$ & $n_e$ \\
+\midrule
+ProfileNet（集合编码器） & 0.743 & 0.492 & 0.707 & 0.533 \\
+LSTM & 0.921 & 0.442 & 0.907 & 0.458 \\
+Transformer & 0.929 & 0.533 & 0.943 & 0.458 \\
+CNN-DeepONet & 0.814 & 0.708 & 0.921 & 0.558 \\
+CNN-1D（对照） & 0.900 & 0.550 & 0.793 & 0.492 \\
+\midrule
+集成（10 头） & \multicolumn{2}{c}{0.957} & \multicolumn{2}{c}{0.907} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \end{document}
